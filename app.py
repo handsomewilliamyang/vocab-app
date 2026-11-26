@@ -1,5 +1,6 @@
 import hmac
 import html
+import inspect
 import random
 import re
 
@@ -7,7 +8,6 @@ import gspread
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
-import inspect
 from google.oauth2.service_account import Credentials
 
 
@@ -35,12 +35,13 @@ st.set_page_config(
 st.markdown("""
 <style>
 :root {
-  --acc:#4F6FE0; --acc-hover:#3F5BC4; --acc-soft:rgba(79,111,224,.12);
+  --acc:#4F6FE0; --acc-hover:#3F5BC4; --acc-soft:rgba(79,111,224,.16);
   --ok:#2FA37A;  --ok-soft:rgba(47,163,122,.14);
   --bad:#E0675F; --bad-soft:rgba(224,103,95,.14);
-  --line:rgba(128,128,128,.26); --card:rgba(128,128,128,.06);
-  --r:14px; --r-sm:10px;
-  --sh:0 1px 2px rgba(0,0,0,.05), 0 8px 24px rgba(0,0,0,.05);
+  --card:rgba(128,128,128,.055);
+  --line:rgba(128,128,128,.34);
+  --rule:rgba(128,128,128,.19);
+  --r:4px; --r-sm:3px;
 }
 
 /* ---------- 基礎 ---------- */
@@ -48,33 +49,67 @@ st.markdown("""
   font-family:"PingFang TC","Microsoft JhengHei","Noto Sans TC",system-ui,-apple-system,"Segoe UI",sans-serif; }
 .stApp { font-size:16px; line-height:1.65; }
 .block-container, [data-testid="stMainBlockContainer"] { padding-top:3.2rem; max-width:1040px; }
-hr { margin:1.2rem 0 !important; opacity:.5; }
-h1 { font-size:clamp(26px,6.5vw,30px) !important; font-weight:700 !important; line-height:1.4 !important; padding:.2rem 0 .4rem !important; }
+hr { margin:1.1rem 0 !important; border:none !important; border-top:1px dashed var(--line) !important; opacity:.8; }
+h1 { font-size:clamp(26px,6.5vw,30px) !important; font-weight:700 !important; line-height:1.4 !important;
+  padding:.2rem 0 .4rem !important; letter-spacing:.02em; }
 h3 { font-size:18px !important; line-height:1.4 !important; }
-[data-testid="stMetricValue"] { font-size:clamp(20px,4.6vw,24px) !important; font-weight:600 !important; line-height:1.4 !important; overflow:visible !important; }
-[data-testid="stMetricLabel"] { font-size:13px !important; opacity:.7; }
+[data-testid="stMetricValue"] { font-size:clamp(20px,4.6vw,24px) !important; font-weight:700 !important; line-height:1.4 !important; overflow:visible !important; }
+[data-testid="stMetricLabel"] { font-size:13px !important; opacity:.75; letter-spacing:.04em; }
 [data-testid="stMetricValue"] > div, [data-testid="stMetricLabel"] > div { overflow:visible !important; text-overflow:clip !important; }
 
-/* ---------- 卡片（巢狀卡片不再疊兩層邊框與陰影） ---------- */
-[data-testid="stVerticalBlockBorderWrapper"], [data-testid="stMetric"] {
-  border-radius:var(--r) !important; border:1px solid var(--line) !important;
-  background:var(--card) !important; box-shadow:var(--sh); }
-[data-testid="stVerticalBlockBorderWrapper"] { padding:20px !important; }
+/* ---------- 風格三：日系索引筆記卡（微銳角＋底部兩層疊卡邊緣，淺深色皆適配） ---------- */
+[data-testid="stVerticalBlockBorderWrapper"] {
+  position:relative !important;
+  overflow:visible !important;
+  border-radius:var(--r) !important;
+  border:1px solid var(--line) !important;
+  border-top:3px solid var(--acc) !important;
+  background:var(--card) !important;
+  padding:20px 22px !important;
+  margin-bottom:16px !important;
+  box-shadow:0 2px 10px rgba(0,0,0,.05) !important;
+}
+[data-testid="stVerticalBlockBorderWrapper"]::after,
+[data-testid="stVerticalBlockBorderWrapper"]::before {
+  content:""; position:absolute; pointer-events:none;
+  border:1px solid var(--line); border-top:none; border-radius:0 0 3px 3px;
+}
+[data-testid="stVerticalBlockBorderWrapper"]::after {
+  top:100%; left:6px; right:6px; height:5px; background:var(--card);
+}
+[data-testid="stVerticalBlockBorderWrapper"]::before {
+  top:calc(100% + 5px); left:13px; right:13px; height:5px; background:rgba(128,128,128,.03);
+}
 [data-testid="stVerticalBlockBorderWrapper"] [data-testid="stVerticalBlockBorderWrapper"] {
-  box-shadow:none; background:transparent !important; padding:14px !important; }
-[data-testid="stMetric"] { padding:12px 16px; }
+  border-top:1px dashed var(--line) !important;
+  box-shadow:none !important;
+  background:transparent !important;
+  padding:14px !important;
+  margin-bottom:0 !important;
+}
+[data-testid="stVerticalBlockBorderWrapper"] [data-testid="stVerticalBlockBorderWrapper"]::after,
+[data-testid="stVerticalBlockBorderWrapper"] [data-testid="stVerticalBlockBorderWrapper"]::before {
+  display:none !important;
+}
+[data-testid="stMetric"] {
+  border-radius:var(--r) !important;
+  border:1px solid var(--line) !important;
+  border-left:4px solid var(--acc) !important;
+  background:var(--card) !important;
+  padding:12px 16px;
+}
 [data-testid="stExpander"], div[data-testid="stForm"], div[data-testid="stAlert"] {
   border-radius:var(--r) !important; border-color:var(--line) !important; }
 
-/* ---------- 按鈕 ---------- */
+/* ---------- 按鈕（紙卡／印章手感） ---------- */
 .stButton button, .stFormSubmitButton button, .stDownloadButton button {
-  border-radius:var(--r-sm) !important; min-height:44px; font-weight:500;
-  transition:border-color .15s, background .15s, color .15s, transform .05s; }
+  border-radius:var(--r-sm) !important; min-height:44px; font-weight:600; letter-spacing:.03em;
+  transition:border-color .15s, background .15s, color .15s, transform .08s; }
 .stButton button:active, .stFormSubmitButton button:active { transform:translateY(1px); }
 .stButton button:not([kind="primary"]), .stDownloadButton button { border:1px solid var(--line); }
 .stButton button:not([kind="primary"]):hover, .stDownloadButton button:hover {
   border-color:var(--acc); color:var(--acc); background:var(--acc-soft); }
-/* 主要按鈕統一用主色（原本會吃到 Streamlit 預設的紅色） */
+/* 主要按鈕統一用主色 */
 .stButton button[kind="primary"], .stFormSubmitButton button[kind="primary"],
 [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primaryFormSubmit"] {
   background:var(--acc) !important; border:1px solid var(--acc) !important; color:#fff !important; }
@@ -85,18 +120,31 @@ h3 { font-size:18px !important; line-height:1.4 !important; }
   background:var(--acc-hover) !important; border-color:var(--acc-hover) !important; }
 .stButton button:focus-visible, .stFormSubmitButton button:focus-visible { outline:none !important; box-shadow:0 0 0 3px var(--acc-soft) !important; }
 
-/* 背誦：記得（綠）／不記得（紅）／前後切換（淡） */
-.st-key-btn_know button { min-height:56px; font-size:17px; background:var(--ok) !important; border:1px solid var(--ok) !important; color:#fff !important; }
-.st-key-btn_know button p { color:#fff !important; }
-.st-key-btn_know button:hover { filter:brightness(1.06); background:var(--ok) !important; color:#fff !important; }
-.st-key-btn_forget button { min-height:56px; font-size:17px; background:var(--bad-soft) !important; border:1px solid var(--bad) !important; color:var(--bad) !important; }
-.st-key-btn_forget button p { color:var(--bad) !important; }
-.st-key-btn_forget button:hover { background:var(--bad-soft) !important; filter:brightness(1.1); }
-.st-key-btn_prev button, .st-key-btn_next button { background:transparent !important; border-color:transparent !important; opacity:.85; font-size:14px; }
+/* 背誦：印章風「不記得」（虛線紅框）／「記得」（內縮虛線雙框綠章）／前後翻卡 */
+.st-key-btn_know button {
+  min-height:54px; font-size:16px; letter-spacing:.05em;
+  background:var(--ok-soft) !important; border:2px solid var(--ok) !important; color:var(--ok) !important;
+  outline:1px dashed var(--ok); outline-offset:-5px;
+}
+.st-key-btn_know button p { color:var(--ok) !important; font-weight:700; }
+.st-key-btn_know button:hover { background:var(--ok) !important; color:#fff !important; outline-color:rgba(255,255,255,.65); }
+.st-key-btn_know button:hover p { color:#fff !important; }
 
-/* 這些橫列在手機也維持並排（Streamlit 預設會直向堆疊） */
+.st-key-btn_forget button {
+  min-height:54px; font-size:16px; letter-spacing:.05em;
+  background:transparent !important; border:1.5px dashed var(--bad) !important; color:var(--bad) !important;
+}
+.st-key-btn_forget button p { color:var(--bad) !important; font-weight:700; }
+.st-key-btn_forget button:hover { background:var(--bad-soft) !important; }
+
+.st-key-btn_prev button, .st-key-btn_next button {
+  background:transparent !important; border:1px dashed transparent !important; opacity:.82; font-size:14px; }
+.st-key-btn_prev button:hover, .st-key-btn_next button:hover {
+  border-color:var(--line) !important; background:transparent !important; opacity:1; }
+
+/* 手機維持並排 */
 .st-key-fc_actions [data-testid="stHorizontalBlock"], [class*="st-key-quiz_form"] [data-testid="stHorizontalBlock"] {
-  flex-direction:row !important; flex-wrap:nowrap !important; gap:.5rem !important; align-items:flex-end; }
+  flex-direction:row !important; flex-wrap:nowrap !important; gap:.6rem !important; align-items:flex-end; }
 .st-key-fc_actions [data-testid="stColumn"], .st-key-fc_actions [data-testid="column"],
 [class*="st-key-quiz_form"] [data-testid="stColumn"], [class*="st-key-quiz_form"] [data-testid="column"] { min-width:0 !important; }
 
@@ -105,42 +153,109 @@ h3 { font-size:18px !important; line-height:1.4 !important; }
 div[data-baseweb="input"]:focus-within, div[data-baseweb="textarea"]:focus-within, [data-baseweb="select"]:focus-within > div {
   border-color:var(--acc) !important; box-shadow:0 0 0 3px var(--acc-soft); }
 
-/* ---------- 頂部選單：功能為主、級別為輔；5 項放不下時可左右滑 ---------- */
+/* ---------- 頂部選單（索引標籤頁感） ---------- */
 .st-key-menu_sel, .st-key-level_sel { overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
 .st-key-menu_sel::-webkit-scrollbar, .st-key-level_sel::-webkit-scrollbar { display:none; }
 .st-key-menu_sel > div, .st-key-level_sel > div { min-width:max-content; }
-.st-key-menu_sel button { min-height:46px; white-space:nowrap; font-weight:500; }
-.st-key-level_sel button { min-height:34px; font-size:13px !important; white-space:nowrap; opacity:.9; }
+.st-key-menu_sel button { min-height:44px; white-space:nowrap; font-weight:600; border-radius:var(--r-sm) !important; }
+.st-key-level_sel button { min-height:34px; font-size:13px !important; white-space:nowrap; opacity:.92; border-radius:var(--r-sm) !important; }
 
-/* ---------- 單字卡 ---------- */
-.fc-meta { display:flex; justify-content:space-between; align-items:center; font-size:13px; opacity:.8; margin-bottom:6px; }
-.fc-dots { display:inline-flex; gap:5px; }
-.fc-dot { width:8px; height:8px; border-radius:50%; background:var(--line); }
-.fc-dot.on { background:var(--acc); }
-.fc-word { text-align:center; font-size:clamp(34px,10vw,48px); font-weight:700; line-height:1.25;
-  margin:10px 0 4px; word-break:break-word; letter-spacing:-.01em; }
-.fc-pos { display:inline-block; vertical-align:middle; margin-left:8px; padding:2px 10px; border-radius:999px;
-  font-size:13px; font-weight:500; background:var(--acc-soft); color:color-mix(in srgb, var(--acc) 65%, currentColor); }
-.fc-def { text-align:center; font-size:clamp(20px,5.2vw,26px); font-weight:600; line-height:1.4;
-  background:var(--acc-soft); border-radius:12px; padding:14px 16px; margin:8px 0 14px; }
-.fc-line { font-size:16px; line-height:1.7; margin:10px 0; }
-.fc-line:has(> b) { padding-left:12px; border-left:3px solid var(--line); }
-.fc-line b { display:block; font-size:12px; font-weight:600; letter-spacing:.06em; margin-bottom:2px;
-  color:color-mix(in srgb, var(--acc) 65%, currentColor); }
+/* ---------- 索引筆記卡內部結構 ---------- */
+.fc-head {
+  padding-bottom:12px;
+  border-bottom:2px solid var(--acc);
+  margin-bottom:4px;
+}
+.fc-meta {
+  display:flex; justify-content:space-between; align-items:center;
+  font-size:13px; opacity:.78; letter-spacing:.04em; margin-bottom:6px;
+}
+.fc-stars { letter-spacing:2px; font-size:14px; }
+.fc-stars .on { color:var(--acc); }
+.fc-stars .off { opacity:.32; }
 
-/* 發音按鈕：膠囊 */
-.vsp-wrap { display:flex; gap:8px; align-items:center; margin:10px 0; flex-wrap:wrap; }
-.vsp-btn { background:transparent; color:inherit; border:1px solid var(--line); border-radius:999px;
-  padding:5px 14px; font-size:13px; cursor:pointer; transition:all .15s; }
-.vsp-btn:hover { border-color:var(--acc); background:var(--acc-soft); }
-.vsp-btn:active { transform:scale(.96); }
+.fc-word-row {
+  display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:10px;
+}
+.fc-word {
+  font-size:clamp(32px,9.2vw,44px); font-weight:700; line-height:1.22;
+  word-break:break-word; letter-spacing:-.01em;
+}
+/* 微傾斜虛線印章詞性 */
+.fc-pos {
+  display:inline-block; vertical-align:middle; margin-left:10px;
+  padding:2px 9px; border-radius:3px;
+  border:1.5px dashed var(--acc);
+  font-size:13px; font-weight:700; letter-spacing:.04em;
+  color:var(--acc);
+  transform:rotate(-2.5deg);
+}
 
-/* ---------- 拼字提示：一個字母一個底線格 ---------- */
-.fc-hint { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin:18px 0; }
-.slot { width:clamp(22px,6.5vw,30px); height:clamp(30px,8vw,38px); border-bottom:3px solid var(--acc); border-radius:2px; }
+/* 筆記橫線底紋區（每 34px 一條淡橫線） */
+.fc-ruled {
+  padding:8px 4px 10px;
+  background-image:repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 33px,
+    var(--rule) 33px,
+    var(--rule) 34px
+  );
+}
+/* 螢光筆底線高光釋義 */
+.fc-def {
+  font-size:clamp(20px,5vw,24px); font-weight:700; line-height:34px;
+  margin:0 0 6px; padding:0 2px;
+}
+.fc-def span {
+  background:linear-gradient(transparent 56%, var(--acc-soft) 56%);
+  padding:0 4px 2px;
+  border-radius:2px;
+}
+.fc-def-center { text-align:center; }
+
+.fc-line {
+  font-size:16px; line-height:34px; margin:4px 0; padding:0 2px;
+}
+.fc-tag {
+  display:inline-block; font-size:12px; font-weight:700; letter-spacing:.06em;
+  color:var(--acc); border:1px dashed var(--acc); border-radius:3px;
+  padding:0 6px; line-height:20px; margin-right:8px; vertical-align:1px;
+  background:var(--acc-soft);
+}
+.fc-passage {
+  font-size:17px; line-height:34px;
+  padding:4px 4px 8px;
+  background-image:repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 33px,
+    var(--rule) 33px,
+    var(--rule) 34px
+  );
+}
+
+/* 發音按鈕：虛線郵戳／印章鈕 */
+.vsp-wrap { display:flex; gap:8px; align-items:center; margin:10px 0 4px; flex-wrap:wrap; }
+.vsp-btn {
+  background:transparent; color:inherit;
+  border:1.5px dashed var(--line); border-radius:3px;
+  padding:4px 11px; font-size:13px; font-weight:600; letter-spacing:.03em;
+  cursor:pointer; transition:all .12s;
+}
+.vsp-btn:hover { border-color:var(--acc); border-style:solid; color:var(--acc); background:var(--acc-soft); }
+.vsp-btn:active { transform:translateY(1px); }
+
+/* ---------- 拼字提示：筆記紙字母底線格 ---------- */
+.fc-hint { display:flex; flex-wrap:wrap; justify-content:center; gap:7px; margin:16px 0 18px; }
+.slot {
+  width:clamp(22px,6.5vw,30px); height:clamp(30px,8vw,38px);
+  border:1px dashed var(--line); border-bottom:3px solid var(--acc);
+  border-radius:2px; background:rgba(128,128,128,.06);
+}
 .slot-gap { width:14px; }
 
-/* 隱藏 Streamlit Cloud 右下角的徽章與頭像（平台加的，不保證每個版本都藏得掉） */
+/* 隱藏 Streamlit Cloud 右下角徽章與頭像 */
 [class*="viewerBadge"], [class*="_profileContainer_"], [class*="_profilePreview"],
 [data-testid="appCreatorAvatar"], [data-testid="manage-app-button"], .stDeployButton { display:none !important; }
 
@@ -196,7 +311,7 @@ def speech_init():
     components.html(SPEECH_INIT_HTML, height=0)
 
 
-def speech_buttons(text, justify="center"):
+def speech_buttons(text, justify="flex-start"):
     t = html.escape(str(text), quote=True)
     st.markdown(
         f'<div class="vsp-wrap" style="justify-content:{justify}">'
@@ -235,9 +350,12 @@ def top_choice(label, options, key):
     """頁面頂端的橫向選單；舊版 Streamlit 沒有 segmented_control 就退回橫向單選。"""
     fmt = lambda v: SHORT_LABEL.get(v, v)
     if hasattr(st, "segmented_control"):
+        # 重複點到已選中項目時，在元件建立前回寫上次選項，避免視覺上變成全部熄燈
+        if key in st.session_state and st.session_state[key] not in options:
+            st.session_state[key] = st.session_state.get(f"_last_{key}", options[0])
         v = st.segmented_control(label, options, default=options[0], key=key, label_visibility="collapsed",
                                  format_func=fmt, **_wide(st.segmented_control))
-        return v if v in options else st.session_state.get(f"_last_{key}", options[0])   # 點到已選的那個不會變成空值
+        return v if v in options else st.session_state.get(f"_last_{key}", options[0])
     return st.radio(label, options, horizontal=True, key=key, label_visibility="collapsed", format_func=fmt)
 
 
@@ -300,17 +418,12 @@ def get_active_worksheet(_client, sheet_url, sheet_name):
 
 # ---------------------------------------------------------------------
 # 讀取資料（只留常用欄位，長文字延後到需要時才讀）
-#   常用欄位 LIGHT_COLS 一直放在記憶體；例句、搭配詞、英文釋義這類較長的文字不放進共用快取，
-#   只有「真的要顯示」的那幾筆（總表當頁、背誦翻開答案、進階模式出題）才向雲端讀，用完就丟。
-#   讀的時候用「列號」：載入時順便記下每一筆在試算表的第幾列（_row），之後只讀那幾列，
-#   不再整欄下載。讀回來時會核對編號與單字，對不上（資料被改動過）就當作沒讀到，不會顯示錯的內容。
-#   要寫入雲端之前，一律另外讀一份完整的表（load_vocab_full），不經過快取，所以不會漏掉長文字。
 # ---------------------------------------------------------------------
 LIGHT_COLS = ['id', 'word', 'phonetic', 'part_of_speech', 'definition', 'unit_tag', 'srs_stage']
 LONG_COLS = ['advanced_sentence', 'basic_sentence', 'collocations']
 WORD_LETTER = chr(65 + HEADERS.index('word'))
-LONG_IDX = [HEADERS.index(c) for c in LONG_COLS]                      # 長文字欄在 A~H 範圍裡的位置
-ROW_FETCH_MAX_RANGES = 25     # 一次最多讀幾段列範圍；超過就改整欄讀取（避免請求網址太長）
+LONG_IDX = [HEADERS.index(c) for c in LONG_COLS]
+ROW_FETCH_MAX_RANGES = 25
 
 
 def _rows_to_df(all_values, columns):
@@ -318,7 +431,7 @@ def _rows_to_df(all_values, columns):
     if len(all_values) > 1:
         pos = {}
         for i, h in enumerate(all_values[0]):
-            pos.setdefault(str(h).strip().lower(), i)        # 欄名重複時只取第一個
+            pos.setdefault(str(h).strip().lower(), i)
         body = all_values[1:]
         data = {c: ([(r[pos[c]] if pos[c] < len(r) else "") for r in body] if c in pos else [""] * len(body))
                 for c in columns}
@@ -327,8 +440,6 @@ def _rows_to_df(all_values, columns):
 
 
 def _finish_df(df_temp):
-    # 注意：不再把 "none"/"nan" 當成空值。它們是真正的英文單字，以前會被當成空白而消失，
-    # 而且之後一刪除就會被整張覆寫洗掉。從試算表讀出來的本來就都是字串，不需要轉型。
     df_temp = df_temp[df_temp['word'].str.strip() != ''].reset_index(drop=True)
 
     def normalize_tag(tag):
@@ -338,7 +449,6 @@ def _finish_df(df_temp):
             return f"{parts[0].strip()} > {parts[1].strip()}"
         return t
 
-    # 只對「不重複的標籤」整理，再對應回每一列（比逐列處理快很多）
     norm_map = {u: normalize_tag(u) for u in df_temp['unit_tag'].unique()}
     df_temp['unit_tag'] = df_temp['unit_tag'].map(norm_map)
     sem_map, unit_map = {}, {}
@@ -348,7 +458,6 @@ def _finish_df(df_temp):
             sem_map[u], unit_map[u] = a.strip(), b.strip()
         else:
             sem_map[u], unit_map[u] = "", ""
-    # 用 category 型態存：省記憶體，篩選時只是整數比對，不必每次對全部列做字串比對
     df_temp['_sem'] = df_temp['unit_tag'].map(sem_map).astype('category')
     df_temp['_unit'] = df_temp['unit_tag'].map(unit_map).astype('category')
     df_temp.attrs["unit_tags"] = tuple(sem_map.keys())
@@ -356,19 +465,14 @@ def _finish_df(df_temp):
     return df_temp
 
 
-# 用 cache_resource：所有操作共用同一份資料、不會每次點擊都整份複製（比 cache_data 快、省記憶體）。
-# 因此「不可以直接修改 df_vocab」；要寫入前一律用 load_vocab_full 另外讀一份。
 @st.cache_resource(ttl=300, show_spinner=False)
 def load_vocab_dataframe(_worksheet, cache_key):
-    # 讀取失敗時讓錯誤直接往上丟（由下方 try/except 顯示並停止），
-    # 不可以變成「空表」，否則之後存檔會把雲端資料蓋掉。
-    # 只向雲端要「常用欄位」（A~E、F 只看有沒有、I~J），例句／搭配詞（G、H）連下載都省掉。
     res = _worksheet.batch_get(["A1:J1", "A2:E", "F2:F", "I2:J"])
     hdr = [str(h).strip().lower() for h in (res[0][0] if res[0] else [])]
-    if hdr and hdr[:len(HEADERS)] != HEADERS:       # 全新的空白工作表（沒有標題列）沒關係，第一次存檔會自動寫入
+    if hdr and hdr[:len(HEADERS)] != HEADERS:
         raise ValueError("試算表第 1 列（標題列）必須依序是：" + ", ".join(HEADERS))
     n = max(len(res[1]), len(res[2]), len(res[3]))
-    if n == 0:              # 空白工作表或只有標題列
+    if n == 0:
         return _finish_df(pd.DataFrame(columns=LIGHT_COLS + ['_has_adv', '_row'], dtype=object))
 
     def col(rows, i):
@@ -377,7 +481,7 @@ def load_vocab_dataframe(_worksheet, cache_key):
     data['unit_tag'], data['srs_stage'] = col(res[3], 0), col(res[3], 1)
     df_temp = pd.DataFrame(data, columns=LIGHT_COLS)
     df_temp['_has_adv'] = pd.Series(col(res[2], 0), dtype=object).str.strip().ne('').to_numpy()
-    df_temp['_row'] = range(2, n + 2)       # 這幾個範圍都從第 2 列開始，所以第 i 筆就是第 i+2 列
+    df_temp['_row'] = range(2, n + 2)
     return _finish_df(df_temp)
 
 
@@ -387,9 +491,10 @@ def load_vocab_full(_worksheet):
 
 
 def drop_caches():
-    """資料有變動後呼叫：清掉常用欄位的快取，以及暫存的例句／搭配詞。"""
+    """資料有變動後呼叫：清掉常用欄位的快取、暫存長文字，並遞增資料版本號讓背誦/拼字佇列自動重建。"""
     load_vocab_dataframe.clear()
     st.session_state.pop("_long_cache", None)
+    st.session_state["data_ver"] = st.session_state.get("data_ver", 0) + 1
 
 
 def _row_groups(rows, gap=3):
@@ -404,12 +509,11 @@ def _row_groups(rows, gap=3):
 
 
 def fetch_long_text(ws, wanted):
-    """wanted = {編號字串: (單字, 試算表列號)}。只向雲端讀這幾列的 英文釋義／例句／搭配詞。
-    回傳 (結果 {編號: {欄位: 文字}}, 錯誤訊息)。編號或單字對不上（資料已被改動）的不會出現在結果裡。"""
+    """wanted = {編號字串: (單字, 試算表列號)}。只向雲端讀這幾列的 英文釋義／例句／搭配詞。"""
     out = {}
     try:
         groups = _row_groups([r for _, r in wanted.values()])
-        for k in range(0, len(groups), ROW_FETCH_MAX_RANGES):     # 範圍太多就分批，避免請求網址太長
+        for k in range(0, len(groups), ROW_FETCH_MAX_RANGES):
             for block in ws.batch_get([f"A{a}:H{b}" for a, b in groups[k:k + ROW_FETCH_MAX_RANGES]]):
                 for cells in block:
                     if len(cells) < 2:
@@ -425,7 +529,7 @@ def fetch_long_text(ws, wanted):
 
 
 def get_page_long_text(orig):
-    """總表當頁的長文字。暫存在 session，只留「目前這一頁」（換頁就換掉，不會越累積越多）。"""
+    """總表當頁的長文字。暫存在 session，只留「目前這一頁」。"""
     wanted = {str(i): (w, int(r)) for i, w, r in zip(orig['id'], orig['word'], orig['_row'])}
     key = (current_sheet_name, tuple(sorted(wanted)))
     cache = st.session_state.get("_long_cache")
@@ -449,7 +553,7 @@ def ensure_flash_long(queue, idx, ahead=8):
         st.warning(f"例句／搭配詞暫時讀不到（{err}），先只顯示中文釋義。")
     for d in todo:
         d.update(data.get(str(d["id"]), {}))
-        d["_long"] = True           # 失敗也先標記，避免每次點擊都重試、被 Google 限速
+        d["_long"] = True
 
 
 try:
@@ -468,9 +572,9 @@ if main_menu in ("新增單字", "字彙管理"):
 else:
     st.caption(f"{selected_level}　共 {unique_words} 個單字／{len(df_vocab)} 筆")
 
+
 # ---------------------------------------------------------------------
 # 解析貼上的單字清單：格式固定為  單字 | 詞性 | 中文釋義 | 英文釋義 | 例句 | 搭配詞
-# （沒填的欄位留空白；只貼單字也可以）
 # ---------------------------------------------------------------------
 def parse_line(line):
     """一行 → 一筆資料；空行回傳 None。"""
@@ -512,7 +616,7 @@ def save_all_vocab_to_sheet(_worksheet, df):
     try:
         out = df.reindex(columns=HEADERS).fillna("").astype(str)
         rows = [HEADERS] + out.values.tolist()
-        if len(rows) + 1 > _worksheet.row_count:      # 多留一列，清尾巴的範圍才不會超出表格
+        if len(rows) + 1 > _worksheet.row_count:
             _worksheet.resize(rows=len(rows) + 200)
         _worksheet.update(values=rows, range_name="A1", value_input_option="RAW")
         _worksheet.batch_clear([f"A{len(rows) + 1}:J"])
@@ -549,7 +653,7 @@ def persist_changes(_worksheet, df_after, new_rows, updated, was_empty):
         values = [[str(r.get(h, '')) for h in HEADERS] for r in new_rows]
         try:
             _worksheet.append_rows(values, value_input_option="RAW", insert_data_option="INSERT_ROWS", table_range="A1")
-        except TypeError:      # 舊版 gspread 沒有這個參數
+        except TypeError:
             _worksheet.append_rows(values, value_input_option="RAW", table_range="A1")
         drop_caches()
         return True, "成功"
@@ -563,22 +667,29 @@ def merge_records(df_current, records, unit_tag):
     new_rows = []
     updated = False
     stats = {"new": 0, "updated": 0, "same": 0}
+    next_id = get_next_id(df_current)
+
+    existing_idx = {}
+    if not df_current.empty:
+        for idx, w, p, u in zip(
+            df_current.index,
+            df_current['word'].astype(str).str.strip().str.lower(),
+            df_current['part_of_speech'].astype(str).str.strip().str.lower(),
+            df_current['unit_tag'].astype(str).str.strip(),
+        ):
+            if u == unit_tag:
+                existing_idx.setdefault((w, p), idx)
+
+    new_by_key = {}
     for data in records:
         word = str(data.get('word', '')).strip()
         pos = str(data.get('part_of_speech', '')).strip()
         if not word:
             continue
+        k = (word.lower(), pos.lower())
 
-        mask = None
-        if not df_current.empty:
-            mask = (
-                (df_current['word'].astype(str).str.strip().str.lower() == word.lower()) &
-                (df_current['part_of_speech'].astype(str).str.strip().str.lower() == pos.lower()) &
-                (df_current['unit_tag'].astype(str).str.strip() == unit_tag)
-            )
-
-        if mask is not None and mask.any():
-            idx = df_current.index[mask][0]
+        if k in existing_idx:
+            idx = existing_idx[k]
             changed = False
             for col in ['definition', 'advanced_sentence', 'basic_sentence', 'collocations']:
                 v = str(data.get(col, '') or '').strip()
@@ -590,9 +701,18 @@ def merge_records(df_current, records, unit_tag):
                 stats["updated"] += 1
             else:
                 stats["same"] += 1
+        elif k in new_by_key:
+            row_ref = new_by_key[k]
+            changed = False
+            for col in ['definition', 'advanced_sentence', 'basic_sentence', 'collocations']:
+                v = str(data.get(col, '') or '').strip()
+                if v and str(row_ref[col]) != v:
+                    row_ref[col] = v
+                    changed = True
+            stats["updated" if changed else "same"] += 1
         else:
             new_row = {
-                'id': get_next_id(df_current),
+                'id': next_id,
                 'word': word,
                 'phonetic': '',
                 'part_of_speech': pos,
@@ -603,9 +723,13 @@ def merge_records(df_current, records, unit_tag):
                 'unit_tag': unit_tag,
                 'srs_stage': 0
             }
+            next_id += 1
             new_rows.append(new_row)
-            df_current = pd.concat([df_current, pd.DataFrame([new_row])], ignore_index=True)
+            new_by_key[k] = new_row
             stats["new"] += 1
+
+    if new_rows:
+        df_current = pd.concat([df_current, pd.DataFrame(new_rows)], ignore_index=True)
     return df_current, new_rows, updated, stats
 
 
@@ -635,9 +759,8 @@ def clean_rows(df):
 # 學期 / 單元
 # ---------------------------------------------------------------------
 def parse_lesson_number(unit_str):
-    """課次排序用：第一課=1 … 第十五課=15；其他舊式寫法（上／中／下）照舊；認不得的排最後。"""
     s = str(unit_str).strip()
-    for name in sorted(LESSON_NO, key=len, reverse=True):      # 先比長的，避免「第十一課」被當成別的課
+    for name in sorted(LESSON_NO, key=len, reverse=True):
         if name in s:
             return LESSON_NO[name]
     for k, v in (('上', 1), ('中', 2), ('下', 3)):
@@ -674,7 +797,6 @@ def get_hierarchical_units(df):
 
 
 def scope_mask(df, sem, unit):
-    """依「學期/篇章、單元」回傳要包含哪些列（用載入時預先算好的 _sem/_unit 欄位）。"""
     if sem == ALL_SEM:
         return pd.Series(True, index=df.index)
     m = df['_sem'] == sem
@@ -682,12 +804,10 @@ def scope_mask(df, sem, unit):
 
 
 def scoped(df, sem, unit):
-    """全部單字時直接用原表（不複製）；其他才篩選。"""
     return df if sem == ALL_SEM else df[scope_mask(df, sem, unit)]
 
 
 def _count_maps(df):
-    """各學期、各單元的筆數（用來顯示在下拉選單，例如「第一課 (66)」）。"""
     sem_c = {str(k): int(v) for k, v in df['_sem'].value_counts().items()}
     unit_c = {(str(a), str(b)): int(n)
               for (a, b), n in df.groupby(['_sem', '_unit'], observed=True).size().items()}
@@ -695,24 +815,20 @@ def _count_maps(df):
 
 
 def sem_label_fn(df):
-    """學期/篇章下拉選單的顯示文字：名稱 (筆數)。選項的實際值不變，只改顯示。"""
     sem_c, _ = _count_maps(df)
     return lambda v: f"{v} ({len(df)})" if v == ALL_SEM else f"{v} ({sem_c.get(v, 0)})"
 
 
 def unit_label_fn(df, sem):
-    """單元/課次下拉選單的顯示文字：名稱 (筆數)。sem 是目前選的學期/篇章。"""
     _, unit_c = _count_maps(df)
     total = len(df) if sem == ALL_SEM else sum(n for (a, _b), n in unit_c.items() if a == sem)
     return lambda v: f"{v} ({total})" if v == ALL_UNIT else f"{v} ({unit_c.get((sem, v), 0)})"
 
 
-
 # ---------------------------------------------------------------------
-# 發音：瀏覽器內建語音，不用連網
+# UI 小工具
 # ---------------------------------------------------------------------
 def scope_picker(df, prefix, sem_label, unit_label):
-    """「學期/篇章」＋「單元/課次」兩個下拉選單（顯示筆數）。回傳 (學期, 單元)；選全部時單元為 ALL_UNIT。"""
     semesters, sem_to_units = get_hierarchical_units(df)
     c1, c2 = st.columns(2, gap="medium")
     sem = c1.selectbox(sem_label, [ALL_SEM] + semesters, key=f"{prefix}_sem_{selected_level}",
@@ -723,7 +839,6 @@ def scope_picker(df, prefix, sem_label, unit_label):
 
 
 def esc(x):
-    """放進 HTML 之前先跳脫，避免單字或例句裡有 < > & 把畫面弄壞。"""
     return html.escape(str(x))
 
 
@@ -732,9 +847,9 @@ def hint_html(word):
     return "".join("<span class='slot'></span>" if c.isalpha() else "<span class='slot-gap'></span>" for c in word)
 
 
-def stage_dots(stage):
-    """熟練度 5 顆圓點，已達成的用主色。"""
-    return "".join(f"<span class='fc-dot{' on' if i < stage else ''}'></span>" for i in range(5))
+def stage_stars(stage):
+    """索引卡手寫星號熟練度（0~5 顆星）。"""
+    return "".join(f"<span class='{'on' if i < stage else 'off'}'>{'★' if i < stage else '☆'}</span>" for i in range(5))
 
 
 def mask_word(text, word, repl="____"):
@@ -758,11 +873,10 @@ def parse_stage(v):
         return 0
 
 
-SRS_FLUSH_EVERY = 3   # 累積幾筆熟練度就在背景自動同步一次到雲端（不會跳提示）
+SRS_FLUSH_EVERY = 3
 
 
 def queue_srs_stage(row, new_stage):
-    """按「記得／不記得」只先記在本機（瞬間完成），之後再批次寫入雲端。"""
     rid = str(row.get("id", "")).strip()
     word = str(row.get("word", "")).strip().lower()
     st.session_state.setdefault("srs_pending", {})[(current_sheet_name, rid)] = (word, new_stage, row.get("_row"))
@@ -771,12 +885,10 @@ def queue_srs_stage(row, new_stage):
 
 
 def flush_srs():
-    """把累積的熟練度一次寫進雲端：每個級別 2 次 API 呼叫（讀單字核對、一次批次寫入）。
-    寫入前會確認該列的單字沒變，避免寫錯列。成功回傳 True。"""
     pend = st.session_state.get("srs_pending", {})
     by_sheet = {}
     for (sheet, rid), v in pend.items():
-        by_sheet.setdefault(sheet, {})[rid] = v          # v = (單字, 熟練度, 列號)
+        by_sheet.setdefault(sheet, {})[rid] = v
     srs_col = chr(65 + HEADERS.index("srs_stage"))
     all_ok = True
     for sheet, items in by_sheet.items():
@@ -789,16 +901,14 @@ def flush_srs():
                     if cell and cell[0] and str(cell[0][0]).strip().lower() == items[r][0]]
             if data:
                 ws.batch_update(data, value_input_option="RAW")
-            for r in rids:          # 寫成功，或確定對不上（資料已變動）→ 都從待寫清單移除
+            for r in rids:
                 pend.pop((sheet, r), None)
         except Exception:
-            all_ok = False             # 失敗就留著，下次再試
+            all_ok = False
     return all_ok
 
 
 def save_row_edits(changes, orig):
-    """只更新有修改的那幾列（一次 batch_update），不重寫整張表。
-    回傳 (成功與否, 套用幾筆, 略過幾筆, 錯誤訊息)。"""
     try:
         ids = active_worksheet.col_values(1)
         words = active_worksheet.col_values(2)
@@ -811,7 +921,7 @@ def save_row_edits(changes, orig):
             rn = row_of.get(rid)
             if (not vals['word'] or not rn or rn > len(words)
                     or str(words[rn - 1]).strip().lower() != str(orig_word.get(rid, '')).strip().lower()):
-                skipped += 1       # 單字空白，或雲端那一列已經不是原本那個字
+                skipped += 1
                 continue
             data.append({"range": f"B{rn}", "values": [[vals['word']]]})
             data.append({"range": f"D{rn}:H{rn}", "values": [[vals[c] for c in EDIT_COLS[1:]]]})
@@ -829,11 +939,11 @@ def _num(v):
     return 0 if pd.isna(x) else x
 
 
-FLASH_COLS = ["id", "word", "part_of_speech", "definition", "srs_stage", "_row"]   # 長文字在顯示答案時才讀
+FLASH_COLS = ["id", "word", "part_of_speech", "definition", "srs_stage", "_row"]
 
 
 def build_flash_queue(df, order_mode):
-    local = st.session_state.get("srs_local", {})     # 本機還沒同步到雲端的熟練度優先
+    local = st.session_state.get("srs_local", {})
     items = df[FLASH_COLS].to_dict("records")
     for d in items:
         d["_stage"] = parse_stage(local.get((current_sheet_name, str(d["id"])), d.pop("srs_stage")))
@@ -843,7 +953,7 @@ def build_flash_queue(df, order_mode):
     else:
         random.shuffle(items)
         if order_mode == "不熟的優先":
-            items.sort(key=lambda d: d["_stage"])   # 穩定排序：同熟練度內維持隨機
+            items.sort(key=lambda d: d["_stage"])
     return items
 
 
@@ -905,7 +1015,7 @@ def render_batch_preview():
             st.warning("表格裡沒有可寫入的單字。")
         else:
             with st.spinner("寫入雲端中…"):
-                drop_caches()   # 寫入前重讀最新資料，避免蓋掉別處的修改
+                drop_caches()
                 df_current = load_vocab_full(active_worksheet)
                 was_empty = df_current.empty
                 df_current, new_rows, updated, stats = merge_records(df_current, rows, pb["unit_tag"])
@@ -918,28 +1028,24 @@ def render_batch_preview():
             st.session_state.pop("pending_batch", None)
             st.rerun()
     if c2.button("取消，不寫入", **W_BTN):
-        st.session_state["paste_restore"] = pb["raw_text"]   # 把剛貼的內容還給你
+        st.session_state["paste_restore"] = pb["raw_text"]
         st.session_state.pop("pending_batch", None)
         st.rerun()
 
 
 # 離開「背誦單字」頁、或切換級別時，把累積的熟練度一次同步到雲端
 _pend = st.session_state.get("srs_pending", {})
-_in_game = main_menu == "我是拼字王" and not st.session_state.get("is_finished")   # 拼字王作答中先不同步，測驗結束或離開頁面才一次寫入
+_in_game = main_menu == "我是拼字王" and not st.session_state.get("is_finished")
 if _pend and ((main_menu != "背誦單字" and not _in_game) or any(k[0] != current_sheet_name for k in _pend)):
     if not flush_srs():
         st.session_state["_warn"] = "熟練度同步失敗（網路或 Google 限速），資料還留在本機，回到「背誦單字」頁繼續作答時會自動重試。"
 
 # ---------------------------------------------------------------------
-# 專家模式：國中部／TOEIC = 克漏字（4 選 1，含文法與時態）；高中部 = 文意選填（A、B、C…一次列出）
-#   文章存在試算表的分頁「{級別}_文章」（第一次使用時自動建立），欄位：id, title, text
-#   單字題：[[decided]]                       → 干擾選項自動從單字庫挑（同詞性優先）
-#   文法／時態題：[[went|go|going|gone]]      → 第一個是正確答案，4 個選項都由文章裡自己寫
-#   新增與刪除文章在上方選單「文章管理」；「我是拼字王 → 專家模式」只負責作答。
+# 專家模式：國中部／TOEIC = 克漏字；高中部 = 文意選填
 # ---------------------------------------------------------------------
 BLANK_RE = re.compile(r'\[\[(.+?)\]\]')
 LETTERS = [chr(65 + i) for i in range(26)]
-LEVEL_TYPES = {      # 每個級別的文章類型（同時當作文章標題；每次產生每種類型各一篇）
+LEVEL_TYPES = {
     "國中部": ["藝術", "歷史", "財經", "醫療", "科學", "生活"],
     "高中部": ["藝術", "歷史", "財經", "醫療", "科學", "生活"],
     "TOEIC": ["購物", "公司", "旅遊", "文化", "財經", "退貨", "訂票", "退票", "改期"],
@@ -1002,7 +1108,7 @@ def _load_passages(ws, cache_key):
             ws.update(values=[["id", "title", "text"]], range_name="A1")
         out = []
         for n, r in enumerate(vals):
-            hit = [c for c in r if BLANK_RE.search(c)]       # 不管文章落在哪一欄，只要含 [[ ]] 就算
+            hit = [c for c in r if BLANK_RE.search(c)]
             if hit:
                 out.append({"id": (r[0].strip() if r and r[0].strip() and r[0] is not hit[0] else f"r{n + 1}"),
                             "title": (r[1] if len(r) > 1 and r[1] is not hit[0] else ""),
@@ -1013,7 +1119,6 @@ def _load_passages(ws, cache_key):
 
 
 def delete_passages(ws, texts):
-    """刪除內容在 texts 裡的文章：重新讀最新資料、由下往上刪（連續的列一次刪），回傳刪了幾列。"""
     vals = ws.get_all_values()
     rows = sorted({n + 1 for n, r in enumerate(vals) if any(c in texts for c in r if c)}, reverse=True)
     groups = []
@@ -1028,7 +1133,6 @@ def delete_passages(ws, texts):
 
 
 def _distractors(rng, answer, pool_by_pos, pool_all, pos_of, k, exclude=()):
-    """挑 k 個干擾選項：優先同詞性，不夠就從全部單字補。"""
     a = answer.strip().lower()
     ex = {e.strip().lower() for e in exclude} | {a}
     same = [w for w in pool_by_pos.get(pos_of.get(a, ""), []) if w.lower() not in ex]
@@ -1067,13 +1171,16 @@ def article_manager():
             st.caption(f"點程式碼框右上角複製 → 貼給 AI（會一次產生 {_nt} 篇）→ 整段貼到下面的「文章」框，會自動拆成 {_nt} 篇。")
             st.code(article_prompt_text(selected_level, "\n".join(_lines), _nb, _nc), language=None)
         st.markdown("---")
+        # 儲存成功後自動清空輸入框，避免誤按第二次造成整批重複寫入
+        if st.session_state.pop("clear_ex_text", False):
+            st.session_state["ex_text"] = ""
         t = st.selectbox("文章類型（只貼單篇時，會用這個當標題）", _types(), key=f"ex_save_type_{selected_level}")
         x = st.text_area("文章（單字題用 [[單字]]；文法題用 [[答案|選項2|選項3|選項4]]）　可整段貼上多篇（每篇開頭有【類型】）",
                          key="ex_text", height=200,
                          placeholder=f"【{_types()[0]}】\nLast week I [[decided]] to visit a museum. ...")
         if st.button("儲存文章", **W_BTN, key="ex_save"):
             items = []
-            marks = re.split(r"^[ \t]*【(.+?)】[ \t]*$", x, flags=re.M)      # [前言, 類型1, 內容1, 類型2, 內容2 …]
+            marks = re.split(r"^[ \t]*【(.+?)】[ \t]*$", x, flags=re.M)
             for k in range(1, len(marks) - 1, 2):
                 if marks[k].strip() in _types() and marks[k + 1].strip():
                     items.append((marks[k].strip(), marks[k + 1].strip()))
@@ -1094,6 +1201,7 @@ def article_manager():
                     nid = max(ids, default=0) + 1
                     ws.append_rows([[nid + i, ty, tx] for i, (ty, tx) in enumerate(items)], value_input_option="RAW")
                     st.session_state.pop(ck, None)
+                    st.session_state["clear_ex_text"] = True
                     st.session_state["_flash"] = f"已儲存 {len(items)} 篇文章"
                     st.rerun()
                 except Exception as e:
@@ -1103,7 +1211,7 @@ def article_manager():
     if not passages:
         st.info("還沒有文章，請先在上方「新增文章」貼一篇。")
         raw = st.session_state.get(ck + "_raw", [])
-        if len(raw) > 1:        # 試算表有資料卻讀不到文章 → 把看到的內容列出來方便檢查
+        if len(raw) > 1:
             st.warning(f"試算表「{selected_level}_文章」讀到 {len(raw)} 列，但沒有任何一列含有 [[ ]]。前 3 列內容：")
             for r in raw[:3]:
                 st.code(" | ".join(c[:40] for c in r) or "（空白列）", language=None)
@@ -1170,13 +1278,13 @@ def expert_mode():
     p = view[idx]
     pid = f"{selected_level}-{p['id']}"
     nonce = st.session_state.get("ex_nonce", 0)
+    run_sig = f"{kind}|{pid}|{nonce}"
 
     parts = BLANK_RE.split(p["text"])
     inner = parts[1::2]
     answers = [s.split('|')[0].strip() for s in inner]
     customs = [[o.strip() for o in s.split('|')[1:] if o.strip()] for s in inner]
 
-    # 干擾選項的來源：這個級別已有的單字（依詞性分組，只算一次）
     pool_all, pool_by_pos, pos_of = [], {}, {}
     for w, ps_ in zip(df_vocab['word'], df_vocab['part_of_speech']):
         w = w.strip()
@@ -1185,15 +1293,21 @@ def expert_mode():
             pool_all.append(w)
             pool_by_pos.setdefault(ps_.strip().lower(), []).append(w)
 
-    # 用固定種子：同一篇、同一次挑戰，選項不會因為重跑而亂掉
     if kind == "文意選填":
         rng = random.Random(f"{pid}-bank-{nonce}")
+        # 去重並限制字庫最多 26 個（A~Z），避免重複選項或字母超出範圍
+        seen_low, unique_ans = set(), []
+        for a in answers:
+            if a.lower() not in seen_low:
+                seen_low.add(a.lower())
+                unique_ans.append(a)
+        max_extra = max(0, min(2, len(LETTERS) - len(unique_ans)))
         extra = []
-        for a in rng.sample(answers, len(answers)):
-            if len(extra) >= 2:
+        for a in rng.sample(unique_ans, len(unique_ans)):
+            if len(extra) >= max_extra:
                 break
-            extra += _distractors(rng, a, pool_by_pos, pool_all, pos_of, 1, exclude=answers + extra)
-        bank = sorted(answers + extra, key=str.lower)          # 題數 + 2 個選項，照字母排序
+            extra += _distractors(rng, a, pool_by_pos, pool_all, pos_of, 1, exclude=unique_ans + extra)
+        bank = sorted(unique_ans + extra, key=str.lower)[:len(LETTERS)]
         opts_of = [LETTERS[:len(bank)]] * len(answers)
         with st.container(border=True):
             gc = st.columns(3)
@@ -1212,7 +1326,7 @@ def expert_mode():
 
     body = "".join(esc(seg) if i % 2 == 0 else f"<b>（{i // 2 + 1}）＿＿＿＿</b>" for i, seg in enumerate(parts))
     with st.container(border=True):
-        st.markdown(f"<div class='fc-line' style='font-size:17px;line-height:1.9'>{body.replace(chr(10), '<br>')}</div>",
+        st.markdown(f"<div class='fc-passage'>{body.replace(chr(10), '<br>')}</div>",
                     unsafe_allow_html=True)
 
     with st.form(key=f"ex_form_{kind}_{pid}_{nonce}"):
@@ -1222,22 +1336,30 @@ def expert_mode():
         sub = st.form_submit_button("送出批改", type="primary", **W_FORM)
 
     if sub:
-        chosen = [x_ for x_ in picks if x_ != "（選擇）"]
+        st.session_state["ex_submitted"] = {"sig": run_sig, "picks": picks}
+
+    res = st.session_state.get("ex_submitted")
+    if res and res.get("sig") == run_sig:
+        saved_picks = res["picks"]
+        chosen = [x_ for x_ in saved_picks if x_ != "（選擇）"]
         if kind == "文意選填":
             if len(chosen) != len(set(chosen)):
                 st.warning("有字母被重複使用了，再檢查一下。")
-            given = [bank[LETTERS.index(pk)] if pk in LETTERS else "" for pk in picks]
+            given = [bank[LETTERS.index(pk)] if pk in LETTERS and LETTERS.index(pk) < len(bank) else "" for pk in saved_picks]
         else:
-            given = [pk if pk != "（選擇）" else "" for pk in picks]
+            given = [pk if pk != "（選擇）" else "" for pk in saved_picks]
         right = [norm_answer(g) == norm_answer(a) for g, a in zip(given, answers)]
         st.success(f"答對 {sum(right)} / {len(answers)} 格")
         for i, (ok, g, a) in enumerate(zip(right, given, answers)):
             if not ok:
                 if kind == "文意選填":
-                    st.markdown(f"- （{i + 1}）你選：`{picks[i]}`　正確：`{LETTERS[bank.index(a)]}`（{a}）")
+                    ans_idx = next((j for j, w in enumerate(bank) if norm_answer(w) == norm_answer(a)), None)
+                    right_lbl = f"`{LETTERS[ans_idx]}`（{a}）" if ans_idx is not None else f"`{a}`"
+                    st.markdown(f"- （{i + 1}）你選：`{saved_picks[i]}`　正確：{right_lbl}")
                 else:
                     st.markdown(f"- （{i + 1}）你選：`{g or '未作答'}`　正確：`{a}`")
         if st.button("再做一次（重新洗牌）", **W_BTN, key="ex_again"):
+            st.session_state.pop("ex_submitted", None)
             st.session_state["ex_nonce"] = nonce + 1
             st.rerun()
 
@@ -1259,7 +1381,6 @@ if main_menu == "新增單字":
         current_unit_tag = f"{semester} > {unit}"
         st.caption(f"匯入目標：{selected_level}　{current_unit_tag}")
 
-        # 匯入成功後清空貼上框、取消預覽後還原貼上內容（必須在 text_area 建立之前處理）
         if st.session_state.pop("clear_paste", False):
             st.session_state["paste_box"] = ""
         if "paste_restore" in st.session_state:
@@ -1295,7 +1416,7 @@ elif main_menu == "字彙管理":
         filtered_df = scoped(df_vocab, selected_sem, selected_unit)
 
         col_f1, col_f2 = st.columns([3, 2], gap="medium")
-        with col_f2:          # 右邊：搜尋（要先執行，頁碼才知道篩出幾筆）
+        with col_f2:
             search_query = st.text_input("搜尋單字或釋義：")
             if search_query:
                 filtered_df = filtered_df[
@@ -1303,7 +1424,7 @@ elif main_menu == "字彙管理":
                     filtered_df['definition'].str.contains(search_query, case=False, na=False, regex=False)
                 ]
             n_pages = max(1, -(-len(filtered_df) // PAGE_SIZE))
-        with col_f1:          # 左邊：頁碼 + 重複單字檢查
+        with col_f1:
             page_no = st.number_input(
                 f"頁碼（每頁 {PAGE_SIZE} 筆，目前範圍共 {len(filtered_df)} 筆）",
                 min_value=1, max_value=n_pages, value=1, step=1,
@@ -1311,14 +1432,11 @@ elif main_menu == "字彙管理":
             )
             page_df = filtered_df.iloc[(page_no - 1) * PAGE_SIZE: page_no * PAGE_SIZE]
 
-            # ---- 左邊：重複單字檢查（寬一點，才看得到完整資訊）----
             with st.expander("🔎 檢查重複單字（整個級別）"):
                 _d = df_vocab[['id', 'word', 'part_of_speech', 'definition', 'unit_tag']].copy()
                 _d['_w'] = _d['word'].str.strip().str.lower()
                 _d['_p'] = _d['part_of_speech'].str.strip().str.lower()
-                # 真重複：單字＋詞性都一樣（可能在不同單元，也可能同單元貼了兩次）
                 _dup_full = _d[_d.duplicated(['_w', '_p'], keep=False)].sort_values(['_w', '_p'])
-                # 同一個字有多筆但詞性不同：通常是正常的（例如 n. 和 v.），只列出來參考
                 _multi = _d[_d.duplicated('_w', keep=False) & ~_d.index.isin(_dup_full.index)].sort_values('_w')
                 _show = ['id', 'word', 'part_of_speech', 'definition', 'unit_tag']
                 _cfg = {"id": "編號", "word": "單字", "part_of_speech": "詞性",
@@ -1326,7 +1444,6 @@ elif main_menu == "字彙管理":
                 if _dup_full.empty:
                     st.success("沒有發現「單字＋詞性」都相同的重複資料。")
                 else:
-                    # 同一組裡，有中文釋義的排前面（預設保留它），其餘依原順序
                     _dup_full = _dup_full.assign(_has_def=_dup_full['definition'].str.strip().ne(''))
                     _dup_full = _dup_full.sort_values(['_w', '_p', '_has_def'], ascending=[True, True, False], kind='stable')
                     st.warning(f"發現 {_dup_full['_w'].nunique()} 個重複的單字，共 {len(_dup_full)} 筆（單字與詞性都相同）。"
@@ -1344,10 +1461,12 @@ elif main_menu == "字彙管理":
                         column_config={"delete": st.column_config.CheckboxColumn("刪除", width="small"),
                                        **{k: st.column_config.TextColumn(v) for k, v in _cfg.items()}},
                     )
-                    _del_ids = {str(i) for i in _dedit.loc[_dedit['delete'], 'id']}
+                    _del_mask = _dedit['delete'].fillna(False).astype(bool)
+                    _del_ids = {str(i) for i in _dedit.loc[_del_mask, 'id']}
                     _all_gone = (_dedit.assign(_w=_dedit['word'].str.strip().str.lower(),
-                                               _p=_dedit['part_of_speech'].str.strip().str.lower())
-                                 .groupby(['_w', '_p'])['delete'].all())
+                                               _p=_dedit['part_of_speech'].str.strip().str.lower(),
+                                               _del=_del_mask)
+                                 .groupby(['_w', '_p'])['_del'].all())
                     if _all_gone.any():
                         st.warning("注意：有些單字的重複資料「全部」被勾選了，刪除後這個單字會完全消失。"
                                    "如果要保留，請取消其中一筆的勾選。")
@@ -1363,12 +1482,10 @@ elif main_menu == "字彙管理":
                     elif not _del_ids:
                         st.caption("目前沒有勾選任何一筆。")
                 if not _multi.empty:
-                    # 注意：Streamlit 不允許展開區塊包展開區塊，所以改用勾選框
                     if st.checkbox(f"顯示「同一個字、不同詞性」（{_multi['_w'].nunique()} 個字，通常是正常的）",
                                    key=f"show_multi_{selected_level}"):
                         st.dataframe(_multi[_show], hide_index=True, column_config=_cfg, **_wide(st.dataframe))
         with col_f2:
-            # ---- 右邊：刪除整課（只有選到某一課時才會出現）----
             if selected_sem != ALL_SEM and selected_unit != ALL_UNIT:
                 target_tag = f"{selected_sem} > {selected_unit}"
                 _n_unit = int((df_vocab['unit_tag'] == target_tag).sum())
@@ -1382,10 +1499,9 @@ elif main_menu == "字彙管理":
                         if not ok:
                             st.error(f"刪除失敗：{msg}")
                             st.stop()
-                        st.session_state["del_ctr"] = ctr + 1   # 換一個新的勾選框，確認狀態才會重置
+                        st.session_state["del_ctr"] = ctr + 1
                         st.session_state["_flash"] = f"已成功刪除「{target_tag}」整課單字！"
                         st.rerun()
-
 
         st.markdown("---")
         with st.expander("單字總表（點兩下修改，改完按「儲存修改」；勾選最左邊「刪除」欄可直接刪除）", expanded=True):
@@ -1399,7 +1515,7 @@ elif main_menu == "字彙管理":
             orig = orig[['id'] + EDIT_COLS]
             orig = orig.astype({c: "string" for c in EDIT_COLS})
             orig_view = orig.copy()
-            orig_view.insert(0, "delete", False)          # 最左邊多一欄「刪除」勾選框
+            orig_view.insert(0, "delete", False)
             edit_key = f"vocab_editor_{selected_level}_{st.session_state.get('edit_ver', 0)}_{hash(tuple(orig['id']))}"
             edited = st.data_editor(
                 orig_view,
@@ -1460,7 +1576,7 @@ elif main_menu == "字彙管理":
                 st.error(f"備份失敗：{e}")
                 st.stop()
             for (sheet, rid), stg in st.session_state.get("srs_local", {}).items():
-                if sheet == current_sheet_name:       # 還沒同步到雲端的熟練度也一起備份
+                if sheet == current_sheet_name:
                     backup.loc[backup['id'].astype(str) == rid, 'srs_stage'] = str(stg)
             st.download_button(
                 "點此下載",
@@ -1489,7 +1605,8 @@ elif main_menu == "背誦單字":
         if df_filtered_flash.empty:
             st.info("這個範圍沒有單字。")
         else:
-            sig = f"{selected_level}|{sel_sem_flash}|{sel_unit_flash}|{order_mode}|{len(df_filtered_flash)}|{st.session_state.get('srs_ver', 0)}"
+            sig = (f"{selected_level}|{sel_sem_flash}|{sel_unit_flash}|{order_mode}|"
+                   f"{len(df_filtered_flash)}|{st.session_state.get('data_ver', 0)}|{st.session_state.get('srs_ver', 0)}")
             if st.session_state.get("flash_sig") != sig:
                 st.session_state.flash_sig = sig
                 st.session_state.flash_queue = build_flash_queue(df_filtered_flash, order_mode)
@@ -1512,8 +1629,7 @@ elif main_menu == "背誦單字":
                 st.session_state.flash_revealed = False
 
             def flash_mark(new_stage):
-                queue_srs_stage(row, new_stage)       # 瞬間完成，不用等雲端
-                # 自動同步（靜默）：累積夠多筆、或剛做完最後一張就寫入；失敗的留著，下次自動重試
+                queue_srs_stage(row, new_stage)
                 if (len(st.session_state.get("srs_pending", {})) >= SRS_FLUSH_EVERY
                         or st.session_state.flashcard_index == total_count - 1):
                     flush_srs()
@@ -1521,50 +1637,59 @@ elif main_menu == "背誦單字":
 
             st.progress(mastered / total_count, text=f"已熟練（4 級以上）{mastered} / {total_count}")
             with st.container(border=True):
-                st.markdown(
-                    f"<div class='fc-meta'><span>第 {st.session_state.flashcard_index + 1} / {total_count} 張</span>"
-                    f"<span class='fc-dots' title='熟練度'>{stage_dots(stage)}</span></div>",
-                    unsafe_allow_html=True
-                )
                 pos_disp = str(row.get('part_of_speech', '')).strip().rstrip('.')
-                pos_html = f"<span class='fc-pos'>{esc(pos_disp)}</span>" if pos_disp else ""
+                pos_html = f"<span class='fc-pos'>{esc(pos_disp)}.</span>" if pos_disp else ""
                 st.markdown(
-                    f"<div class='fc-word'>{esc(row['word'])}{pos_html}</div>",
+                    f"<div class='fc-head'>"
+                    f"  <div class='fc-meta'>"
+                    f"    <span>No.{st.session_state.flashcard_index + 1:02d} / {total_count:02d}</span>"
+                    f"    <span class='fc-stars' title='熟練度 {stage}/5'>{stage_stars(stage)}</span>"
+                    f"  </div>"
+                    f"  <div class='fc-word-row'>"
+                    f"    <div class='fc-word'>{esc(row['word'])}{pos_html}</div>"
+                    f"  </div>"
+                    f"</div>",
                     unsafe_allow_html=True
                 )
 
-                speech_buttons(row['word'])
+                speech_buttons(row['word'], justify="flex-start")
 
-                st.markdown("---")
                 if show_answer:
-                    st.markdown(f"<div class='fc-def'>{esc(row['definition'])}</div>", unsafe_allow_html=True)
+                    lines_html = [f"<div class='fc-def'><span>{esc(row['definition'])}</span></div>"]
                     if row.get('advanced_sentence'):
-                        st.markdown(f"<div class='fc-line'><b>英文釋義</b>{esc(row.get('advanced_sentence'))}</div>", unsafe_allow_html=True)
+                        lines_html.append(
+                            f"<div class='fc-line'><span class='fc-tag'>英釋</span>{esc(row.get('advanced_sentence'))}</div>"
+                        )
                     if row.get('basic_sentence'):
-                        st.markdown(f"<div class='fc-line'><b>例句</b>{esc(row.get('basic_sentence'))}</div>", unsafe_allow_html=True)
+                        lines_html.append(
+                            f"<div class='fc-line'><span class='fc-tag'>例句</span>{esc(row.get('basic_sentence'))}</div>"
+                        )
                     if row.get('collocations'):
-                        st.markdown(f"<div class='fc-line'><b>搭配詞</b>{esc(row.get('collocations'))}</div>", unsafe_allow_html=True)
+                        lines_html.append(
+                            f"<div class='fc-line'><span class='fc-tag'>搭配</span>{esc(row.get('collocations'))}</div>"
+                        )
+                    st.markdown(f"<div class='fc-ruled'>{''.join(lines_html)}</div>", unsafe_allow_html=True)
                 else:
-                    if st.button("顯示答案", type="primary", **W_BTN):
+                    if st.button("翻開筆記（顯示答案）", type="primary", **W_BTN):
                         st.session_state.flash_revealed = True
                         st.rerun()
 
             with st.container(key="fc_actions"):
                 k1, k2 = st.columns(2)
-                if k1.button("不記得", key="btn_forget", **W_BTN):
+                if k1.button("↺ 放回重背（不記得）", key="btn_forget", **W_BTN):
                     flash_mark(0)
                     st.rerun()
-                if k2.button("記得", key="btn_know", **W_BTN):
+                if k2.button("✓ 蓋章通過（記得）", key="btn_know", **W_BTN):
                     flash_mark(min(stage + 1, 5))
                     st.rerun()
                 n1, n2 = st.columns(2)
-                if n1.button("‹ 上一個", key="btn_prev", **W_BTN):
+                if n1.button("‹ 上一張卡", key="btn_prev", **W_BTN):
                     flash_move(-1)
                     st.rerun()
-                if n2.button("下一個 ›", key="btn_next", **W_BTN):
+                if n2.button("下一張卡 ›", key="btn_next", **W_BTN):
                     flash_move(1)
                     st.rerun()
-            st.caption("「不記得」熟練度歸零；「記得」+1（最高 5）。出題順序選「不熟的優先」時，熟練度低的會先出現。")
+            st.caption("「不記得」熟練度歸零；「記得」+1 顆星（最高 5）。出題順序選「不熟的優先」時，星數低的會先出現。")
 
 # =====================================================================
 # 我是拼字王
@@ -1581,15 +1706,15 @@ elif main_menu == "我是拼字王":
         st.markdown("---")
         sel_sem_game, sel_unit_game = scope_picker(df_vocab, "game", "選擇學期/篇章範圍：", "選擇單元/課次範圍：")
 
-        # 級別、模式、範圍、資料筆數任何一個變動，才重新篩選與出題（答題過程中的每次操作都不再重算）
-        game_key = f"{selected_level}|{game_mode}|{sel_sem_game}|{sel_unit_game}|{len(df_vocab)}"
+        game_key = f"{selected_level}|{game_mode}|{sel_sem_game}|{sel_unit_game}|{len(df_vocab)}|{st.session_state.get('data_ver', 0)}"
         if st.session_state.get("game_key") != game_key:
             df_filtered_game = scoped(df_vocab, sel_sem_game, sel_unit_game)
             if is_advanced:
-                # 進階模式要唸英文釋義，沒有英文釋義的單字不出題
                 df_filtered_game = df_filtered_game[df_filtered_game['_has_adv']]
-            df_game_queue_source = df_filtered_game.drop_duplicates(subset=['word'])
+            _wkey = df_filtered_game['word'].str.strip().str.lower()
+            df_game_queue_source = df_filtered_game[~_wkey.duplicated()].copy()
             st.session_state.game_key = game_key
+            st.session_state.game_round = st.session_state.get("game_round", 0) + 1
             st.session_state.game_empty = bool(df_game_queue_source.empty)
             st.session_state.game_queue = []
             st.session_state.game_index = 0
@@ -1597,18 +1722,17 @@ elif main_menu == "我是拼字王":
             st.session_state.is_finished = False
             st.session_state.last_feedback = None
             if not df_game_queue_source.empty:
-                # 同一個單字有多個詞性時，把各詞性的中文釋義合併顯示（只掃一次）
                 defs_by_word = {}
                 for w, p, d in zip(df_filtered_game['word'], df_filtered_game['part_of_speech'], df_filtered_game['definition']):
                     if d.strip():
-                        defs_by_word.setdefault(w, []).append(f"{p} {d}".strip())
+                        defs_by_word.setdefault(w.strip().lower(), []).append(f"{p} {d}".strip())
                 items = df_game_queue_source[['id', 'word', 'definition', '_row']].sample(frac=1).to_dict('records')
                 for it in items:
-                    it['definition'] = "；".join(defs_by_word.get(it['word'], []))
-                if is_advanced:       # 英文釋義只有進階模式用得到，這時才向雲端讀
+                    it['definition'] = "；".join(defs_by_word.get(it['word'].strip().lower(), []))
+                if is_advanced:
                     longs, lerr = fetch_long_text(active_worksheet, {str(it['id']): (it['word'], int(it['_row'])) for it in items})
                     if lerr:
-                        st.session_state.game_key = None      # 讓下次重新嘗試
+                        st.session_state.game_key = None
                         st.error(f"讀取英文釋義失敗：{lerr}")
                         st.stop()
                     for it in items:
@@ -1627,6 +1751,10 @@ elif main_menu == "我是拼字王":
                 st.session_state.is_finished = True
 
             if st.session_state.get("is_finished", False):
+                # 測驗結束時立刻把這輪拼錯歸零的熟練度寫回雲端，避免關閉分頁而遺失
+                if st.session_state.get("srs_pending"):
+                    if not flush_srs():
+                        st.warning("熟練度同步失敗（網路或 Google 限速），資料還留在本機，之後會自動重試。")
                 st.subheader("🎉 測驗圓滿結束！")
                 wrong = st.session_state.get("wrong_answers", [])
                 total_q = len(st.session_state.game_queue)
@@ -1638,6 +1766,7 @@ elif main_menu == "我是拼字王":
                     if st.button("只重考答錯的題目", type="primary", **W_BTN):
                         retry = list(wrong)
                         random.shuffle(retry)
+                        st.session_state.game_round = st.session_state.get("game_round", 0) + 1
                         st.session_state.game_queue = retry
                         st.session_state.game_index = 0
                         st.session_state.wrong_answers = []
@@ -1655,21 +1784,25 @@ elif main_menu == "我是拼字王":
 
                 total_q_count = len(st.session_state.game_queue)
                 current_q_num = st.session_state.game_index + 1
+                game_round = st.session_state.get("game_round", 0)
 
                 with st.container(border=True):
                     st.progress((current_q_num - 1) / total_q_count, text=f"第 {current_q_num} / {total_q_count} 題")
 
                     if not is_advanced:
-                        st.markdown(f"<div class='fc-def'>{esc(target_def)}</div>", unsafe_allow_html=True)
-                        speech_buttons(target_word)
-                    else:
-                        # 把釋義裡的答案遮起來（顯示成 ____，唸出來變成 blank），避免直接洩漏答案
-                        st.caption("聽英文解釋，拼出單字")
                         st.markdown(
-                            f"<div class='fc-line' style='text-align:center'>{esc(mask_word(target_adv_def, target_word))}</div>",
+                            f"<div class='fc-ruled'><div class='fc-def fc-def-center'><span>{esc(target_def)}</span></div></div>",
                             unsafe_allow_html=True
                         )
-                        speech_buttons(mask_word(target_adv_def, target_word, repl="blank"))
+                        speech_buttons(target_word, justify="center")
+                    else:
+                        st.caption("聽英文解釋，拼出單字")
+                        st.markdown(
+                            f"<div class='fc-ruled'><div class='fc-line' style='text-align:center'>"
+                            f"{esc(mask_word(target_adv_def, target_word))}</div></div>",
+                            unsafe_allow_html=True
+                        )
+                        speech_buttons(mask_word(target_adv_def, target_word, repl="blank"), justify="center")
 
                     st.markdown(f"<div class='fc-hint'>{hint_html(target_word)}</div>", unsafe_allow_html=True)
 
@@ -1682,14 +1815,19 @@ elif main_menu == "我是拼字王":
                         if st.button("下一題 ›", type="primary", **W_BTN):
                             st.session_state.last_feedback = None
                             st.session_state.game_index += 1
+                            if st.session_state.game_index >= len(st.session_state.game_queue):
+                                st.session_state.is_finished = True
+                                if st.session_state.get("srs_pending"):
+                                    if not flush_srs():
+                                        st.session_state["_warn"] = "熟練度同步失敗（網路或 Google 限速），資料還留在本機，之後會自動重試。"
                             st.rerun()
                     else:
-                        with st.form(key=f"quiz_form_{st.session_state.game_index}"):
+                        with st.form(key=f"quiz_form_{game_round}_{st.session_state.game_index}"):
                             f_col1, f_col2 = st.columns([4, 1], gap="small")
                             with f_col1:
                                 user_ans = st.text_input(
                                     "輸入答案", placeholder="在此輸入拼寫答案...",
-                                    key=f"ans_input_{st.session_state.game_index}",
+                                    key=f"ans_input_{game_round}_{st.session_state.game_index}",
                                     label_visibility="collapsed"
                                 )
                             with f_col2:
@@ -1700,7 +1838,7 @@ elif main_menu == "我是拼字王":
                                     st.session_state.last_feedback = {"type": "success", "msg": f"答對了！就是 `{target_word}`"}
                                 else:
                                     st.session_state.wrong_answers.append(current_item)
-                                    queue_srs_stage(current_item, 0)                 # 拼錯 → 熟練度歸零，背誦頁會優先出這個字
+                                    queue_srs_stage(current_item, 0)
                                     st.session_state["srs_ver"] = st.session_state.get("srs_ver", 0) + 1
                                     st.session_state.last_feedback = {"type": "error", "msg": f"答錯囉！正確答案是：`{target_word}`"}
                                 st.rerun()
