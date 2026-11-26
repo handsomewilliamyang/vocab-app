@@ -1,9 +1,12 @@
+import base64
 import difflib
 import hmac
 import html
 import inspect
+import json
 import random
 import re
+import zlib
 
 import gspread
 import pandas as pd
@@ -58,7 +61,7 @@ h3 { font-size:18px !important; line-height:1.4 !important; }
 [data-testid="stMetricLabel"] { font-size:13px !important; opacity:.75; letter-spacing:.04em; }
 [data-testid="stMetricValue"] > div, [data-testid="stMetricLabel"] > div { overflow:visible !important; text-overflow:clip !important; }
 
-/* 收掉隱形發音初始化 iframe 佔用的空白縫隙 */
+/* 收掉隱形 iframe（發音初始化、暱稱記住）佔用的空白縫隙 */
 [data-testid="stElementContainer"]:has(> iframe[height="0"]),
 .element-container:has(> iframe[height="0"]) {
   display:none !important; height:0 !important; margin:0 !important; padding:0 !important;
@@ -108,6 +111,16 @@ h3 { font-size:18px !important; line-height:1.4 !important; }
 [data-testid="stExpander"], div[data-testid="stForm"], div[data-testid="stAlert"] {
   border-radius:var(--r) !important; border-color:var(--line) !important; }
 
+/* ---------- 使用者狀態列 ---------- */
+.user-pill {
+  display:inline-flex; align-items:center; gap:6px;
+  padding:4px 11px; border-radius:3px;
+  border:1.5px dashed var(--acc); background:var(--acc-soft);
+  font-size:13px; font-weight:700; letter-spacing:.03em;
+}
+.user-dot { width:7px; height:7px; border-radius:50%; background:var(--ok); display:inline-block; }
+.user-dot.dirty { background:var(--bad); }
+
 /* ---------- 按鈕（紙卡／印章手感） ---------- */
 .stButton button, .stFormSubmitButton button, .stDownloadButton button {
   border-radius:var(--r-sm) !important; min-height:44px; font-weight:600; letter-spacing:.03em;
@@ -144,15 +157,21 @@ h3 { font-size:18px !important; line-height:1.4 !important; }
 .st-key-btn_forget button p { color:var(--bad) !important; font-weight:700; }
 .st-key-btn_forget button:hover { background:var(--bad-soft) !important; }
 
-.st-key-btn_prev button, .st-key-btn_next button {
-  background:transparent !important; border:1px dashed transparent !important; opacity:.82; font-size:14px; }
-.st-key-btn_prev button:hover, .st-key-btn_next button:hover {
-  border-color:var(--line) !important; background:transparent !important; opacity:1; }
+.st-key-btn_prev button, .st-key-btn_next button,
+.st-key-btn_sync_now button, .st-key-btn_switch_user button, .st-key-btn_reset_prog button {
+  background:transparent !important; border:1px dashed var(--line) !important; opacity:.86; font-size:13px; min-height:34px; }
+.st-key-btn_prev button, .st-key-btn_next button { border-color:transparent !important; }
+.st-key-btn_prev button:hover, .st-key-btn_next button:hover,
+.st-key-btn_sync_now button:hover, .st-key-btn_switch_user button:hover, .st-key-btn_reset_prog button:hover {
+  border-color:var(--acc) !important; background:var(--acc-soft) !important; color:var(--acc) !important; opacity:1; }
 
 /* 手機維持並排 */
-.st-key-fc_actions [data-testid="stHorizontalBlock"], [class*="st-key-quiz_form"] [data-testid="stHorizontalBlock"] {
-  flex-direction:row !important; flex-wrap:nowrap !important; gap:.6rem !important; align-items:flex-end; }
+.st-key-fc_actions [data-testid="stHorizontalBlock"],
+.st-key-user_bar [data-testid="stHorizontalBlock"],
+[class*="st-key-quiz_form"] [data-testid="stHorizontalBlock"] {
+  flex-direction:row !important; flex-wrap:nowrap !important; gap:.55rem !important; align-items:center; }
 .st-key-fc_actions [data-testid="stColumn"], .st-key-fc_actions [data-testid="column"],
+.st-key-user_bar [data-testid="stColumn"], .st-key-user_bar [data-testid="column"],
 [class*="st-key-quiz_form"] [data-testid="stColumn"], [class*="st-key-quiz_form"] [data-testid="column"] { min-width:0 !important; }
 
 /* ---------- 輸入框 ---------- */
@@ -312,8 +331,42 @@ div[data-baseweb="input"]:focus-within, div[data-baseweb="textarea"]:focus-withi
 """, unsafe_allow_html=True)
 
 # ---------------------------------------------------------------------
+# 常數設定
+# ---------------------------------------------------------------------
+MENUS = ["背誦單字", "我是拼字王", "新增單字", "字彙管理", "文章管理"]
+LEVELS = ["國中部", "高中部", "TOEIC"]
+SHORT_LABEL = {"我是拼字王": "拼字王"}
+FLASH_ORDERS = ["不熟的優先", "隨機", "依編號順序"]
+GAME_MODES = ["標準模式 (中文提示 + 發音)", "進階挑戰模式 (聽英文解釋拼單字)", "專家模式 (文意選填／克漏字)"]
+
+ALL_SEM = "全部單字"
+ALL_UNIT = "全部單元"
+
+CN_NUMS = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二", "十三", "十四", "十五"]
+LESSONS = [f"第{c}課" for c in CN_NUMS]
+LESSON_NO = {name: i + 1 for i, name in enumerate(LESSONS)}
+
+HEADERS = ['id', 'word', 'phonetic', 'part_of_speech', 'definition',
+           'advanced_sentence', 'basic_sentence', 'collocations', 'unit_tag', 'srs_stage']
+EDIT_COLS = ['word', 'part_of_speech', 'definition',
+             'advanced_sentence', 'basic_sentence', 'collocations']
+PAGE_SIZE = 100
+
+SEM_ORDER = [
+    "國一上", "國一下", "國二上", "國二下", "國三上", "國三下",
+    "高一上", "高一下", "高二上", "高二下", "高三上", "高三下",
+    "旅館篇", "旅遊篇", "交通篇", "公司篇", "醫療篇",
+]
+
+# 雲端個人進度分頁設定：每位暱稱獨立一列，互不覆蓋、跨手機／電腦自動同步
+USER_SHEET_NAME = "使用者進度"
+USER_HEADERS = ["nickname", "progress_json"] + [f"srs_{lv}" for lv in LEVELS]
+NICK_LS_KEY = "vocab_app_nick_v1"
+NICK_BOOT_KEY = "vocab_app_nick_boot_v1"
+AUTO_SYNC_EVERY = 3   # 背誦每 3 張／拼字每 5 題或切頁、結束時自動寫入雲端
+
+# ---------------------------------------------------------------------
 # 輕量發音 ＋ 背誦單字鍵盤快捷鍵（只在瀏覽器安裝一次，不重複綁定）
-# 快捷鍵（非輸入框焦點時）：Space 翻開答案、1 放回重背、2 蓋章通過、←/→ 上下張卡、R 美式發音
 # ---------------------------------------------------------------------
 SPEECH_INIT_HTML = """
 <script>
@@ -386,82 +439,8 @@ def speech_buttons(text, justify="flex-start"):
 
 
 # ---------------------------------------------------------------------
-# 密碼保護（選用）：在 secrets 加一行  app_password = "你的密碼"  就會啟用；
-# 沒設定就不會要求密碼。
+# 連線 Google 試算表
 # ---------------------------------------------------------------------
-APP_PASSWORD = str(st.secrets.get("app_password", ""))
-if APP_PASSWORD and not st.session_state.get("_authed"):
-    st.title("🔒 我愛背單字")
-    pw = st.text_input("請輸入密碼：", type="password")
-    if pw:
-        if hmac.compare_digest(pw.encode(), APP_PASSWORD.encode()):
-            st.session_state["_authed"] = True
-            st.rerun()
-        else:
-            st.error("密碼錯誤")
-    st.stop()
-
-st.title("📚 我愛背單字")
-
-MENUS = ["背誦單字", "我是拼字王", "新增單字", "字彙管理", "文章管理"]
-LEVELS = ["國中部", "高中部", "TOEIC"]
-SHORT_LABEL = {"我是拼字王": "拼字王"}     # 手機上 5 個選項才放得下；選項的實際值不變
-
-
-def top_choice(label, options, key):
-    """頁面頂端的橫向選單；舊版 Streamlit 沒有 segmented_control 就退回橫向單選。"""
-    fmt = lambda v: SHORT_LABEL.get(v, v)
-    if hasattr(st, "segmented_control"):
-        # 重複點到已選中項目時，在元件建立前回寫上次選項，避免視覺上變成全部熄燈
-        if key in st.session_state and st.session_state[key] not in options:
-            st.session_state[key] = st.session_state.get(f"_last_{key}", options[0])
-        v = st.segmented_control(label, options, default=options[0], key=key, label_visibility="collapsed",
-                                 format_func=fmt, **_wide(st.segmented_control))
-        return v if v in options else st.session_state.get(f"_last_{key}", options[0])
-    return st.radio(label, options, horizontal=True, key=key, label_visibility="collapsed", format_func=fmt)
-
-
-main_menu = top_choice("功能", MENUS, "menu_sel")
-selected_level = top_choice("級別", LEVELS, "level_sel")
-st.session_state["_last_menu_sel"], st.session_state["_last_level_sel"] = main_menu, selected_level
-
-if main_menu in ("背誦單字", "我是拼字王"):
-    speech_init()
-
-current_sheet_name = selected_level
-
-# 儲存後的提示訊息（因為存完會 rerun，訊息要先存起來，重跑後才顯示）
-if st.session_state.get("_flash"):
-    st.success(st.session_state.pop("_flash"))
-if st.session_state.get("_warn"):
-    st.warning(st.session_state.pop("_warn"))
-
-ALL_SEM = "全部單字"
-ALL_UNIT = "全部單元"
-
-# 課次：每個級別（國中部／高中部／TOEIC）都是 第一課 ～ 第十五課
-CN_NUMS = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二", "十三", "十四", "十五"]
-LESSONS = [f"第{c}課" for c in CN_NUMS]
-LESSON_NO = {name: i + 1 for i, name in enumerate(LESSONS)}
-
-# 欄位順序固定放這裡，存檔時共用
-HEADERS = ['id', 'word', 'phonetic', 'part_of_speech', 'definition',
-           'advanced_sentence', 'basic_sentence', 'collocations', 'unit_tag', 'srs_stage']
-
-# 可編輯的欄位（預覽表、總表共用）
-EDIT_COLS = ['word', 'part_of_speech', 'definition',
-             'advanced_sentence', 'basic_sentence', 'collocations']
-
-PAGE_SIZE = 100   # 字彙管理總表每頁筆數（避免一次把上千列塞進瀏覽器）
-
-# 學期/篇章的顯示順序
-SEM_ORDER = [
-    "國一上", "國一下", "國二上", "國二下", "國三上", "國三下",
-    "高一上", "高一下", "高二上", "高二下", "高三上", "高三下",
-    "旅館篇", "旅遊篇", "交通篇", "公司篇", "醫療篇",
-]
-
-
 @st.cache_resource(show_spinner=False)
 def init_gsheets_client():
     scopes = ['https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/drive']
@@ -479,17 +458,410 @@ def get_active_worksheet(_client, sheet_url, sheet_name):
 
 
 # ---------------------------------------------------------------------
-# 讀取資料（只留常用欄位，長文字延後到需要時才讀）
+# 個人進度與熟練度（以「暱稱」存在 Google 試算表「使用者進度」分頁）
+#   - 每個級別的熟練度以「單字|詞性」為鍵存成精簡 JSON（若超過 45,000 字自動 zlib 壓縮）
+#   - 刪除單字、編號重排也不會讓任何學生的熟練度錯位
+#   - 瀏覽器 localStorage 只記「這台裝置上次登入的暱稱」，隔天開網址直接自動登入接續進度
+# ---------------------------------------------------------------------
+def _get_qp(name):
+    try:
+        v = st.query_params.get(name, "")
+        return v[0] if isinstance(v, list) else str(v or "")
+    except Exception:
+        return ""
+
+
+def _set_qp(name, val):
+    try:
+        if val:
+            if _get_qp(name) != val:
+                st.query_params[name] = val
+        elif name in st.query_params:
+            del st.query_params[name]
+    except Exception:
+        pass
+
+
+def _clamp_state(key, options, default=None):
+    if key in st.session_state and st.session_state[key] not in options:
+        st.session_state[key] = default if (default is not None and default in options) else options[0]
+
+
+def _pack_json(obj):
+    raw = json.dumps(obj, separators=(",", ":"), ensure_ascii=False)
+    if len(raw) <= 45000:
+        return raw
+    z = base64.urlsafe_b64encode(zlib.compress(raw.encode("utf-8"), level=9)).decode("ascii")
+    return "z:" + z
+
+
+def _unpack_json(text):
+    s = str(text or "").strip()
+    if not s:
+        return {}
+    try:
+        if s.startswith("z:"):
+            s = zlib.decompress(base64.urlsafe_b64decode(s[2:])).decode("utf-8")
+        obj = json.loads(s)
+        return obj if isinstance(obj, dict) else {}
+    except Exception:
+        return {}
+
+
+def srs_key(word, pos=""):
+    """用「單字|詞性」作為個人熟練度鍵值，試算表刪字重排編號時完全不會錯位。"""
+    return f"{str(word).strip().lower()}|{str(pos).strip().lower()}"
+
+
+def parse_stage(v):
+    try:
+        return max(0, min(5, int(float(str(v).strip()))))
+    except Exception:
+        return 0
+
+
+def _ensure_user_sheet(ws):
+    vals = ws.get_all_values()
+    if not vals:
+        ws.update(values=[USER_HEADERS], range_name="A1", value_input_option="RAW")
+        return [USER_HEADERS]
+    return vals
+
+
+def list_existing_nicknames(ws):
+    vals = _ensure_user_sheet(ws)
+    seen, out = set(), []
+    for r in vals[1:]:
+        if r and r[0].strip() and r[0].strip() not in seen:
+            seen.add(r[0].strip())
+            out.append(r[0].strip())
+    return out
+
+
+def load_user_profile(ws, nickname):
+    """載入該暱稱的雲端進度與各級別熟練度；如果是新暱稱會自動建立一列。"""
+    nick = nickname.strip()
+    vals = _ensure_user_sheet(ws)
+    for r in vals[1:]:
+        if r and r[0].strip() == nick:
+            prog = _unpack_json(r[1] if len(r) > 1 else "")
+            srs = {}
+            for i, lv in enumerate(LEVELS):
+                raw_map = _unpack_json(r[2 + i] if len(r) > 2 + i else "")
+                srs[lv] = {str(k): parse_stage(v) for k, v in raw_map.items() if parse_stage(v) > 0}
+            return prog, srs, True
+    # 新暱稱：直接新增一列
+    empty_row = [nick, "{}"] + ["{}"] * len(LEVELS)
+    ws.append_rows([empty_row], value_input_option="RAW")
+    return {}, {lv: {} for lv in LEVELS}, False
+
+
+def save_user_profile(ws, nickname, prog_dict, srs_by_level):
+    """把該暱稱的進度與 3 個級別熟練度一次寫回他自己的那一列（先核對暱稱列號，絕不誤寫別人）。"""
+    nick = str(nickname or "").strip()
+    if not nick:
+        return True, ""
+    try:
+        col_a = ws.col_values(1)
+        if not col_a:
+            ws.update(values=[USER_HEADERS], range_name="A1", value_input_option="RAW")
+            col_a = [USER_HEADERS[0]]
+        rn = next((i + 1 for i, v in enumerate(col_a) if i > 0 and str(v).strip() == nick), None)
+        cleaned_srs = {
+            lv: {k: int(v) for k, v in (srs_by_level.get(lv) or {}).items() if int(v) > 0}
+            for lv in LEVELS
+        }
+        row_vals = [nick, _pack_json(prog_dict)] + [_pack_json(cleaned_srs[lv]) for lv in LEVELS]
+        if rn:
+            ws.update(values=[row_vals], range_name=f"A{rn}:E{rn}", value_input_option="RAW")
+        else:
+            ws.append_rows([row_vals], value_input_option="RAW")
+        st.session_state["_user_dirty"] = False
+        st.session_state["_user_dirty_n"] = 0
+        return True, ""
+    except Exception as e:
+        return False, str(e)
+
+
+def _clear_session_learning_state():
+    for _k in (
+        "_prog_store", "_user_srs", "_user_dirty", "_user_dirty_n", "_last_prog_snap",
+        "flash_sig", "flash_queue", "flash_seed", "flash_base_count", "flashcard_index", "flash_revealed",
+        "game_key", "game_seed", "game_queue", "game_is_retry", "game_index",
+        "wrong_answers", "is_finished", "last_feedback", "ex_submitted",
+        "_pending_flash_restore", "_pending_game_restore",
+        "menu_sel", "level_sel", "_last_menu_sel", "_last_level_sel",
+        "flash_order", "flash_hide", "game_mode_sel", "ex_nonce",
+    ):
+        st.session_state.pop(_k, None)
+    for _lv in LEVELS:
+        for _pf in ("_f_applied_", "_g_applied_", "_e_applied_",
+                    "flash_sem_", "flash_unit_", "game_sem_", "game_unit_", "ex_type_"):
+            st.session_state.pop(f"{_pf}{_lv}", None)
+
+
+def activate_user(ws, nickname, show_welcome=True):
+    nick = nickname.strip()
+    prog, srs, existed = load_user_profile(ws, nick)
+    _clear_session_learning_state()
+    st.session_state["current_user"] = nick
+    st.session_state["_prog_store"] = prog
+    st.session_state["_user_srs"] = srs
+    st.session_state["_user_dirty"] = False
+    st.session_state["_user_dirty_n"] = 0
+    st.session_state["_last_prog_snap"] = _pack_json(prog)
+    st.session_state["_save_nick_ls"] = nick
+    if prog.get("m") in MENUS:
+        st.session_state["menu_sel"] = prog["m"]
+        st.session_state["_last_menu_sel"] = prog["m"]
+    if prog.get("l") in LEVELS:
+        st.session_state["level_sel"] = prog["l"]
+        st.session_state["_last_level_sel"] = prog["l"]
+    _set_qp("u", nick)
+    if show_welcome:
+        if existed and prog:
+            st.session_state["_flash"] = f"歡迎回來，{nick}！已自動接續你上次的學習進度。"
+        elif existed:
+            st.session_state["_flash"] = f"歡迎回來，{nick}！"
+        else:
+            st.session_state["_flash"] = f"已建立新暱稱「{nick}」，學習進度與熟練度都會獨立儲存！"
+
+
+def get_user_stage(level, word, pos=""):
+    srs_map = st.session_state.get("_user_srs", {}).get(level, {})
+    return parse_stage(srs_map.get(srs_key(word, pos), 0))
+
+
+def set_user_stage(level, row, new_stage):
+    stg = max(0, min(5, int(new_stage)))
+    srs_map = st.session_state.setdefault("_user_srs", {}).setdefault(level, {})
+    k = srs_key(row.get("word", ""), row.get("part_of_speech", ""))
+    if stg > 0:
+        srs_map[k] = stg
+    else:
+        srs_map.pop(k, None)
+    row["_stage"] = stg
+    st.session_state["_user_dirty"] = True
+    st.session_state["_user_dirty_n"] = st.session_state.get("_user_dirty_n", 0) + 1
+
+
+def flush_user_profile(force=False):
+    """將目前使用者的進度與熟練度寫入雲端「使用者進度」分頁。"""
+    nick = st.session_state.get("current_user")
+    if not nick:
+        return True
+    if not force and not st.session_state.get("_user_dirty"):
+        return True
+    ok, _err = save_user_profile(
+        user_ws, nick,
+        st.session_state.get("_prog_store", {}),
+        st.session_state.get("_user_srs", {}),
+    )
+    return ok
+
+
+# ---------------------------------------------------------------------
+# 密碼保護（選用）：在 secrets 加一行  app_password = "你的密碼"  就會啟用
+# ---------------------------------------------------------------------
+APP_PASSWORD = str(st.secrets.get("app_password", ""))
+if APP_PASSWORD and not st.session_state.get("_authed"):
+    st.title("🔒 我愛背單字")
+    pw = st.text_input("請輸入密碼：", type="password")
+    if pw:
+        if hmac.compare_digest(pw.encode(), APP_PASSWORD.encode()):
+            st.session_state["_authed"] = True
+            st.rerun()
+        else:
+            st.error("密碼錯誤")
+    st.stop()
+
+try:
+    gs_client = init_gsheets_client()
+    user_ws = get_active_worksheet(gs_client, st.secrets["sheet_url"], USER_SHEET_NAME)
+except Exception as e:
+    st.error(f"連線 Google 試算表發生錯誤：{e}")
+    st.stop()
+
+# ---------------------------------------------------------------------
+# 暱稱登入閘道：網址帶 ?u=暱稱 直接登入；乾淨網址先看本機 localStorage 自動帶入
+# ---------------------------------------------------------------------
+if not st.session_state.get("current_user"):
+    qp_nick = _get_qp("u").strip()
+    if qp_nick and len(qp_nick) <= 20:
+        with st.spinner(f"載入「{qp_nick}」的學習進度…"):
+            try:
+                activate_user(user_ws, qp_nick, show_welcome=True)
+            except Exception as e:
+                st.error(f"讀取個人進度失敗：{e}")
+                st.stop()
+        st.rerun()
+
+    # 若剛點了「切換暱稱」，清掉瀏覽器記住的舊暱稱，不要立刻自動跳回
+    if st.session_state.pop("_clear_nick_ls", False):
+        components.html(f"""<script>
+        try {{
+          window.parent.localStorage.removeItem({json.dumps(NICK_LS_KEY)});
+          window.parent.sessionStorage.removeItem({json.dumps(NICK_BOOT_KEY)});
+        }} catch (e) {{}}
+        </script>""", height=0)
+    elif not st.session_state.get("_nick_boot_checked"):
+        st.session_state["_nick_boot_checked"] = True
+        components.html(f"""<script>
+        (function () {{
+          try {{
+            var p = window.parent;
+            var saved = p.localStorage.getItem({json.dumps(NICK_LS_KEY)});
+            if (saved && saved.trim() && p.sessionStorage.getItem({json.dumps(NICK_BOOT_KEY)}) !== "1") {{
+              var u = new URL(p.location.href);
+              if (!u.searchParams.get("u")) {{
+                p.sessionStorage.setItem({json.dumps(NICK_BOOT_KEY)}, "1");
+                u.searchParams.set("u", saved.trim());
+                p.location.replace(u.toString());
+              }}
+            }}
+          }} catch (e) {{}}
+        }})();
+        </script>""", height=0)
+
+    st.title("📚 我愛背單字")
+    with st.container(border=True):
+        st.markdown(
+            "<div class='fc-head'>"
+            "  <div class='fc-meta'><span>USER LOGIN</span><span>專屬雲端進度</span></div>"
+            "  <div class='fc-word' style='font-size:clamp(24px,6vw,30px)'>請輸入暱稱開始學習</div>"
+            "</div>",
+            unsafe_allow_html=True
+        )
+        st.caption("每位使用者的背誦位置、拼字測驗與 0～5 顆星熟練度都會獨立存在雲端，換手機或電腦輸入同一個暱稱就能接續進度。")
+
+        with st.form("nick_login_form"):
+            nick_input = st.text_input("你的暱稱", placeholder="例如：小明、Amy（最多 20 字）", max_chars=20)
+            go = st.form_submit_button("進入學習", type="primary", **W_FORM)
+        if go:
+            clean_nick = re.sub(r"\s+", " ", (nick_input or "").strip())
+            if not clean_nick:
+                st.warning("請先輸入暱稱。")
+            else:
+                with st.spinner(f"載入「{clean_nick}」的學習進度…"):
+                    try:
+                        activate_user(user_ws, clean_nick, show_welcome=True)
+                    except Exception as e:
+                        st.error(f"登入失敗：{e}")
+                        st.stop()
+                st.rerun()
+
+        try:
+            existing_nicks = list_existing_nicknames(user_ws)
+        except Exception:
+            existing_nicks = []
+
+        if existing_nicks:
+            st.markdown("---")
+            st.caption("或直接選擇已建立的暱稱：")
+            if len(existing_nicks) <= 12:
+                cols = st.columns(min(4, len(existing_nicks)))
+                for i, nm in enumerate(existing_nicks):
+                    if cols[i % len(cols)].button(f"👤 {nm}", key=f"quick_nick_{i}", **W_BTN):
+                        with st.spinner(f"載入「{nm}」的學習進度…"):
+                            activate_user(user_ws, nm, show_welcome=True)
+                        st.rerun()
+            else:
+                c_sel, c_go = st.columns([3, 1])
+                picked_nick = c_sel.selectbox("選擇暱稱", existing_nicks, label_visibility="collapsed")
+                if c_go.button("登入", type="primary", **W_BTN):
+                    with st.spinner(f"載入「{picked_nick}」的學習進度…"):
+                        activate_user(user_ws, picked_nick, show_welcome=True)
+                    st.rerun()
+
+    st.stop()
+
+# 登入成功後把暱稱記進本機 localStorage（只寫一次）
+if st.session_state.get("_save_nick_ls"):
+    _nick_to_save = st.session_state.pop("_save_nick_ls")
+    components.html(f"""<script>
+    try {{
+      window.parent.localStorage.setItem({json.dumps(NICK_LS_KEY)}, {json.dumps(_nick_to_save)});
+      window.parent.sessionStorage.removeItem({json.dumps(NICK_BOOT_KEY)});
+    }} catch (e) {{}}
+    </script>""", height=0)
+
+current_user = st.session_state["current_user"]
+
+# ---------------------------------------------------------------------
+# 頂部標題 ＋ 使用者狀態列（切換暱稱／手動同步）
+# ---------------------------------------------------------------------
+st.title("📚 我愛背單字")
+
+with st.container(key="user_bar"):
+    ub1, ub2, ub3 = st.columns([3, 1.2, 1.2])
+    _dirty = bool(st.session_state.get("_user_dirty"))
+    _dot_cls = "user-dot dirty" if _dirty else "user-dot"
+    _sync_tip = "尚有未同步進度" if _dirty else "雲端已同步"
+    ub1.markdown(
+        f"<span class='user-pill' title='{_sync_tip}'><span class='{_dot_cls}'></span>👤 {esc(current_user)}</span>",
+        unsafe_allow_html=True,
+    )
+    if ub2.button("💾 同步進度", key="btn_sync_now", **W_BTN, help="立刻將目前的背誦位置與熟練度寫入雲端"):
+        with st.spinner("同步中…"):
+            ok = flush_user_profile(force=True)
+        if ok:
+            st.session_state["_flash"] = f"「{current_user}」的學習進度已同步到雲端！"
+        else:
+            st.session_state["_warn"] = "同步失敗（網路或 Google 限速），請稍後再試。"
+        st.rerun()
+    if ub3.button("切換暱稱", key="btn_switch_user", **W_BTN):
+        flush_user_profile(force=False)
+        _clear_session_learning_state()
+        st.session_state.pop("current_user", None)
+        st.session_state["_clear_nick_ls"] = True
+        _set_qp("u", "")
+        st.rerun()
+
+
+def top_choice(label, options, key):
+    """頁面頂端的橫向選單；舊版 Streamlit 沒有 segmented_control 就退回橫向單選。"""
+    fmt = lambda v: SHORT_LABEL.get(v, v)
+    if hasattr(st, "segmented_control"):
+        if key in st.session_state and st.session_state[key] not in options:
+            st.session_state[key] = st.session_state.get(f"_last_{key}", options[0])
+        v = st.segmented_control(label, options, default=options[0], key=key, label_visibility="collapsed",
+                                 format_func=fmt, **_wide(st.segmented_control))
+        return v if v in options else st.session_state.get(f"_last_{key}", options[0])
+    _clamp_state(key, options)
+    return st.radio(label, options, horizontal=True, key=key, label_visibility="collapsed", format_func=fmt)
+
+
+prev_menu = st.session_state.get("_last_menu_sel")
+prev_level = st.session_state.get("_last_level_sel")
+main_menu = top_choice("功能", MENUS, "menu_sel")
+selected_level = top_choice("級別", LEVELS, "level_sel")
+st.session_state["_last_menu_sel"], st.session_state["_last_level_sel"] = main_menu, selected_level
+
+# 切換功能頁或級別時，若有尚未寫入雲端的個人進度就自動同步一次
+if ((prev_menu and prev_menu != main_menu) or (prev_level and prev_level != selected_level)) and st.session_state.get("_user_dirty"):
+    if not flush_user_profile(force=True):
+        st.session_state["_warn"] = "進度同步失敗（網路或 Google 限速），資料仍暫存在本機，稍後會自動重試。"
+
+if main_menu in ("背誦單字", "我是拼字王"):
+    speech_init()
+
+current_sheet_name = selected_level
+
+if st.session_state.get("_flash"):
+    st.success(st.session_state.pop("_flash"))
+if st.session_state.get("_warn"):
+    st.warning(st.session_state.pop("_warn"))
+
+# ---------------------------------------------------------------------
+# 讀取單字資料（只留常用欄位，長文字延後到需要時才讀）
 # ---------------------------------------------------------------------
 LIGHT_COLS = ['id', 'word', 'phonetic', 'part_of_speech', 'definition', 'unit_tag', 'srs_stage']
 LONG_COLS = ['advanced_sentence', 'basic_sentence', 'collocations']
-WORD_LETTER = chr(65 + HEADERS.index('word'))
 LONG_IDX = [HEADERS.index(c) for c in LONG_COLS]
 ROW_FETCH_MAX_RANGES = 25
 
 
 def _rows_to_df(all_values, columns):
-    """只把 columns 指定的欄位轉成 DataFrame（依標題名稱找欄位，其他欄位不建立，省記憶體）。"""
     if len(all_values) > 1:
         pos = {}
         for i, h in enumerate(all_values[0]):
@@ -548,19 +920,16 @@ def load_vocab_dataframe(_worksheet, cache_key):
 
 
 def load_vocab_full(_worksheet):
-    """完整的表（含例句、搭配詞）：寫入雲端前用，每次都重新從雲端讀、不放進快取。"""
     return _finish_df(_rows_to_df(_worksheet.get_all_values(), HEADERS))
 
 
 def drop_caches():
-    """資料有變動後呼叫：清掉常用欄位的快取、暫存長文字，並遞增資料版本號讓背誦/拼字佇列自動重建。"""
     load_vocab_dataframe.clear()
     st.session_state.pop("_long_cache", None)
     st.session_state["data_ver"] = st.session_state.get("data_ver", 0) + 1
 
 
 def _row_groups(rows, gap=3):
-    """把列號合併成幾段連續（或幾乎連續）的範圍，例如 [5,6,7,9,40] → [[5,9],[40,40]]。"""
     groups = []
     for r in sorted(set(int(x) for x in rows)):
         if groups and r - groups[-1][1] <= gap + 1:
@@ -571,7 +940,6 @@ def _row_groups(rows, gap=3):
 
 
 def fetch_long_text(ws, wanted):
-    """wanted = {編號字串: (單字, 試算表列號)}。只向雲端讀這幾列的 英文釋義／例句／搭配詞。"""
     out = {}
     try:
         groups = _row_groups([r for _, r in wanted.values()])
@@ -591,7 +959,6 @@ def fetch_long_text(ws, wanted):
 
 
 def get_page_long_text(orig):
-    """總表當頁的長文字。暫存在 session，只留「目前這一頁」。"""
     wanted = {str(i): (w, int(r)) for i, w, r in zip(orig['id'], orig['word'], orig['_row'])}
     key = (current_sheet_name, tuple(sorted(wanted)))
     cache = st.session_state.get("_long_cache")
@@ -606,7 +973,6 @@ def get_page_long_text(orig):
 
 
 def ensure_flash_long(queue, idx, ahead=8):
-    """背誦：只讀「目前這張＋後面 7 張」的例句／搭配詞（一次 API 呼叫），其他等翻到再讀。"""
     todo = [d for d in queue[idx: idx + ahead] if not d.get("_long")]
     if not todo:
         return
@@ -620,7 +986,6 @@ def ensure_flash_long(queue, idx, ahead=8):
 
 try:
     with st.spinner("⏳ 正在從雲端載入單字資料庫..."):
-        gs_client = init_gsheets_client()
         active_worksheet = get_active_worksheet(gs_client, st.secrets["sheet_url"], current_sheet_name)
         df_vocab = load_vocab_dataframe(active_worksheet, current_sheet_name)
 except Exception as e:
@@ -636,10 +1001,9 @@ else:
 
 
 # ---------------------------------------------------------------------
-# 解析貼上的單字清單：格式固定為  單字 | 詞性 | 中文釋義 | 英文釋義 | 例句 | 搭配詞
+# 解析貼上的單字清單
 # ---------------------------------------------------------------------
 def parse_line(line):
-    """一行 → 一筆資料；空行回傳 None。"""
     parts = [p.strip() for p in re.sub(r'^\d+[\.\)、\s]+', '', line).strip().split('|')] + [""] * 5
     word, pos, definition, eng, sent, colloc = parts[:6]
     return {"word": word, "phonetic": "", "part_of_speech": pos or ("phr." if " " in word else "n."),
@@ -648,7 +1012,6 @@ def parse_line(line):
 
 
 def ai_prompt_text(level):
-    """給你複製到任何 AI 的固定提示詞；輸出格式剛好是下方批次貼上可以直接吃的格式。"""
     return f"""請幫我整理英文單字，對象是台灣的「{level}」學生。我會在最後貼上單字清單，請每個單字輸出一行，格式固定為（用 | 分隔；不要加編號、不要加表格、不要加程式碼區塊、不要加任何說明文字）：
 單字 | 詞性 | 中文釋義 | 英文釋義 | 例句 | 搭配詞
 
@@ -670,11 +1033,9 @@ torture | v. | 折磨；使痛苦 | To cause someone great pain or suffering. | 
 
 
 # ---------------------------------------------------------------------
-# 存檔
+# 單字庫存檔
 # ---------------------------------------------------------------------
 def save_all_vocab_to_sheet(_worksheet, df):
-    """整張覆寫（只有「修改舊資料」或「刪除」才會用到）。
-    先把新內容寫進去，再清掉多出來的尾巴，中途出錯雲端也不會變成空表。"""
     try:
         out = df.reindex(columns=HEADERS).fillna("").astype(str)
         rows = [HEADERS] + out.values.tolist()
@@ -684,16 +1045,8 @@ def save_all_vocab_to_sheet(_worksheet, df):
         try:
             _worksheet.batch_clear([f"A{len(rows) + 1}:J"])
         except Exception as ce:
-            # 若表格實際列數剛好等於 len(rows)（沒有多餘尾列）就無須清除
             if "exceeds grid limits" not in str(ce).lower():
                 raise
-        # 只清掉「這個級別」的本機與待寫熟練度（因為列號可能因刪除而變動），不動其他級別
-        sheet_title = _worksheet.title
-        for store in ("srs_local", "srs_pending"):
-            d = st.session_state.get(store)
-            if isinstance(d, dict):
-                for k in [k for k in d if k[0] == sheet_title]:
-                    d.pop(k, None)
         drop_caches()
         return True, "成功"
     except Exception as e:
@@ -701,7 +1054,6 @@ def save_all_vocab_to_sheet(_worksheet, df):
 
 
 def delete_rows(match):
-    """match(df) 回傳要刪除的列（布林）。重新讀最新資料、刪除、編號重排後整張寫回。"""
     drop_caches()
     df = load_vocab_full(active_worksheet)
     df = df[~match(df)].copy()
@@ -711,13 +1063,11 @@ def delete_rows(match):
 
 
 def get_next_id(df):
-    """目前最大編號 + 1（刪過資料後編號才不會重複）。"""
     ids = pd.to_numeric(df['id'], errors='coerce').dropna()
     return int(ids.max()) + 1 if not ids.empty else 1
 
 
 def persist_changes(_worksheet, df_after, new_rows, updated, was_empty):
-    """只有新增 → 只在表格最後面補幾列（快）；有修改舊資料、或原本是空表 → 整張覆寫。"""
     if updated or was_empty:
         return save_all_vocab_to_sheet(_worksheet, df_after)
     if not new_rows:
@@ -735,8 +1085,6 @@ def persist_changes(_worksheet, df_after, new_rows, updated, was_empty):
 
 
 def merge_records(df_current, records, unit_tag):
-    """把解析好的資料併入 df_current：同單字+同詞性+同單元 → 更新（只更新有填的欄位）；否則新增。
-    回傳 (df, 新增的列, 是否有更新舊資料, stats)；stats = 新增/更新/重複略過 各幾筆。"""
     new_rows = []
     updated = False
     stats = {"new": 0, "updated": 0, "same": 0}
@@ -816,7 +1164,6 @@ def result_text(stats):
 
 
 def clean_rows(df):
-    """把表格（可能含 NaN）整理成乾淨的 dict 清單，空白單字的列直接丟掉。"""
     rows = []
     for _, row in df.iterrows():
         rec = {}
@@ -903,10 +1250,15 @@ def unit_label_fn(df, sem):
 # ---------------------------------------------------------------------
 def scope_picker(df, prefix, sem_label, unit_label):
     semesters, sem_to_units = get_hierarchical_units(df)
+    sem_opts = [ALL_SEM] + semesters
+    sem_key = f"{prefix}_sem_{selected_level}"
+    _clamp_state(sem_key, sem_opts, ALL_SEM)
     c1, c2 = st.columns(2, gap="medium")
-    sem = c1.selectbox(sem_label, [ALL_SEM] + semesters, key=f"{prefix}_sem_{selected_level}",
-                       format_func=sem_label_fn(df))
-    unit = c2.selectbox(unit_label, [ALL_UNIT] + sem_to_units.get(sem, []), key=f"{prefix}_unit_{selected_level}",
+    sem = c1.selectbox(sem_label, sem_opts, key=sem_key, format_func=sem_label_fn(df))
+    unit_opts = [ALL_UNIT] + sem_to_units.get(sem, [])
+    unit_key = f"{prefix}_unit_{selected_level}"
+    _clamp_state(unit_key, unit_opts, ALL_UNIT)
+    unit = c2.selectbox(unit_label, unit_opts, key=unit_key,
                         format_func=unit_label_fn(df, sem), disabled=(sem == ALL_SEM))
     return sem, (ALL_UNIT if sem == ALL_SEM else unit)
 
@@ -916,17 +1268,14 @@ def esc(x):
 
 
 def hint_html(word):
-    """拼字提示：每個字母一個底線格，空格與符號留成空隙。"""
     return "".join("<span class='slot'></span>" if c.isalpha() else "<span class='slot-gap'></span>" for c in word)
 
 
 def stage_stars(stage):
-    """索引卡手寫星號熟練度（0~5 顆星）。"""
     return "".join(f"<span class='{'on' if i < stage else 'off'}'>{'★' if i < stage else '☆'}</span>" for i in range(5))
 
 
 def _word_variant_pattern(token):
-    """產生單字的常見詞尾變化正規表示式（原形、去 e 加 ing/ed、去 y 加 ied/ies、重複字尾等）。"""
     w = token.strip()
     low = w.lower()
     pats = [re.escape(w) + r'\w*']
@@ -940,7 +1289,6 @@ def _word_variant_pattern(token):
 
 
 def mask_word(text, word, repl="____"):
-    """把釋義裡出現的答案單字（含去 e 加 ing、去 y 加 ied、重複字尾等變化）遮起來，避免進階模式洩漏答案。"""
     if not text or not word:
         return text
     parts = [p for p in word.strip().split() if p]
@@ -954,7 +1302,6 @@ def mask_word(text, word, repl="____"):
 
 
 def spelling_diff_html(user_ans, target_word):
-    """把使用者拼錯的字與正確答案做逐字比對高亮，一眼看出哪裡拼錯。"""
     a = " ".join(str(user_ans).strip().lower().split())
     b = " ".join(str(target_word).strip().lower().split())
     sm = difflib.SequenceMatcher(None, a, b)
@@ -981,51 +1328,6 @@ def spelling_diff_html(user_ans, target_word):
 
 def norm_answer(s):
     return " ".join(str(s).lower().split())
-
-
-# ---------------------------------------------------------------------
-# 熟練度（srs_stage 0~5）
-# ---------------------------------------------------------------------
-def parse_stage(v):
-    try:
-        return max(0, min(5, int(float(str(v).strip()))))
-    except Exception:
-        return 0
-
-
-SRS_FLUSH_EVERY = 3
-
-
-def queue_srs_stage(row, new_stage):
-    rid = str(row.get("id", "")).strip()
-    word = str(row.get("word", "")).strip().lower()
-    st.session_state.setdefault("srs_pending", {})[(current_sheet_name, rid)] = (word, new_stage, row.get("_row"))
-    st.session_state.setdefault("srs_local", {})[(current_sheet_name, rid)] = new_stage
-    row["_stage"] = new_stage
-
-
-def flush_srs():
-    pend = st.session_state.get("srs_pending", {})
-    by_sheet = {}
-    for (sheet, rid), v in pend.items():
-        by_sheet.setdefault(sheet, {})[rid] = v
-    srs_col = chr(65 + HEADERS.index("srs_stage"))
-    all_ok = True
-    for sheet, items in by_sheet.items():
-        try:
-            ws = get_active_worksheet(gs_client, st.secrets["sheet_url"], sheet)
-            rids = list(items)
-            res = ws.batch_get([f"{WORD_LETTER}{int(items[r][2])}" for r in rids])
-            data = [{"range": f"{srs_col}{int(items[r][2])}", "values": [[items[r][1]]]}
-                    for r, cell in zip(rids, res)
-                    if cell and cell[0] and str(cell[0][0]).strip().lower() == items[r][0]]
-            if data:
-                ws.batch_update(data, value_input_option="RAW")
-            for r in rids:
-                pend.pop((sheet, r), None)
-        except Exception:
-            all_ok = False
-    return all_ok
 
 
 def save_row_edits(changes, orig):
@@ -1059,19 +1361,18 @@ def _num(v):
     return 0 if pd.isna(x) else x
 
 
-FLASH_COLS = ["id", "word", "part_of_speech", "definition", "srs_stage", "_row"]
+FLASH_COLS = ["id", "word", "part_of_speech", "definition", "_row"]
 
 
-def build_flash_queue(df, order_mode):
-    local = st.session_state.get("srs_local", {})
+def build_flash_queue(df, order_mode, seed=None):
     items = df[FLASH_COLS].to_dict("records")
     for d in items:
-        d["_stage"] = parse_stage(local.get((current_sheet_name, str(d["id"])), d.pop("srs_stage")))
-        d.pop("srs_stage", None)
+        d["_stage"] = get_user_stage(current_sheet_name, d["word"], d["part_of_speech"])
     if order_mode == "依編號順序":
         items.sort(key=lambda d: _num(d.get("id")))
     else:
-        random.shuffle(items)
+        rng = random.Random(seed) if seed is not None else random
+        rng.shuffle(items)
         if order_mode == "不熟的優先":
             items.sort(key=lambda d: d["_stage"])
     return items
@@ -1153,13 +1454,6 @@ def render_batch_preview():
         st.rerun()
 
 
-# 離開「背誦單字」頁、或切換級別時，把累積的熟練度一次同步到雲端
-_pend = st.session_state.get("srs_pending", {})
-_in_game = main_menu == "我是拼字王" and not st.session_state.get("is_finished")
-if _pend and ((main_menu != "背誦單字" and not _in_game) or any(k[0] != current_sheet_name for k in _pend)):
-    if not flush_srs():
-        st.session_state["_warn"] = "熟練度同步失敗（網路或 Google 限速），資料還留在本機，回到「背誦單字」頁繼續作答時會自動重試。"
-
 # ---------------------------------------------------------------------
 # 專家模式：國中部／TOEIC = 克漏字；高中部 = 文意選填
 # ---------------------------------------------------------------------
@@ -1182,7 +1476,6 @@ def _preview(p, n=24):
 
 
 def _parse_passages_input(raw_text, fallback_type, allowed_types):
-    """拆出貼上的單篇或多篇文章；容許 AI 在【類型】前後多加粗體 **、標題 # 或附註文字。"""
     text = (raw_text or "").strip()
     if not text:
         return []
@@ -1309,7 +1602,6 @@ def article_manager():
             st.caption(f"點程式碼框右上角複製 → 貼給 AI（會一次產生 {_nt} 篇）→ 整段貼到下面的「文章」框，會自動拆成 {_nt} 篇。")
             st.code(article_prompt_text(selected_level, "\n".join(_lines), _nb, _nc), language=None)
         st.markdown("---")
-        # 儲存成功後自動清空輸入框，避免誤按第二次造成整批重複寫入
         if st.session_state.pop("clear_ex_text", False):
             st.session_state["ex_text"] = ""
         t = st.selectbox("文章類型（只貼單篇時，會用這個當標題）", _types(), key=f"ex_save_type_{selected_level}")
@@ -1410,10 +1702,30 @@ def expert_mode():
 
     types = sorted(dict.fromkeys(q["title"] or "（無標題）" for q in passages),
                    key=lambda v: _types().index(v) if v in _types() else 99)
-    tsel = st.selectbox("文章類型", ["全部"] + types, key=f"ex_type_{selected_level}")
+    type_opts = ["全部"] + types
+    tkey = f"ex_type_{selected_level}"
+
+    saved_e = st.session_state.get("_prog_store", {}).get("e")
+    restore_pid = None
+    if saved_e and saved_e.get("lv") == selected_level and not st.session_state.get(f"_e_applied_{selected_level}"):
+        st.session_state[f"_e_applied_{selected_level}"] = True
+        if saved_e.get("t") in type_opts:
+            st.session_state[tkey] = saved_e["t"]
+        if isinstance(saved_e.get("n"), int):
+            st.session_state["ex_nonce"] = saved_e["n"]
+        restore_pid = str(saved_e.get("p", ""))
+
+    _clamp_state(tkey, type_opts, "全部")
+    tsel = st.selectbox("文章類型", type_opts, key=tkey)
     view = passages if tsel == "全部" else [q for q in passages if (q["title"] or "（無標題）") == tsel]
+    pkey = f"ex_pick_{selected_level}_{tsel}_{len(view)}"
+    if restore_pid:
+        hit_i = next((i for i, q in enumerate(view) if str(q["id"]) == restore_pid), None)
+        if hit_i is not None:
+            st.session_state[pkey] = hit_i
+    _clamp_state(pkey, list(range(len(view))), 0)
     idx = st.selectbox(
-        "選擇文章", range(len(view)), key=f"ex_pick_{selected_level}_{tsel}_{len(view)}",
+        "選擇文章", range(len(view)), key=pkey,
         format_func=lambda i: f"{view[i]['title'] or '（無標題）'}｜{_preview(view[i])}…（{len(BLANK_RE.findall(view[i]['text']))} 格）")
     p = view[idx]
     pid = f"{selected_level}-{p['id']}"
@@ -1475,7 +1787,6 @@ def expert_mode():
             given = [pk if pk != "（選擇）" else "" for pk in saved_picks]
         right = [norm_answer(g) == norm_answer(a) for g, a in zip(given, answers)]
 
-    # 批改後直接把答對／答錯填回文章上下文中，不用上下來回對照
     body_chunks = []
     for i, seg in enumerate(parts):
         if i % 2 == 0:
@@ -1510,6 +1821,10 @@ def expert_mode():
 
     if sub:
         st.session_state["ex_submitted"] = {"sig": run_sig, "picks": picks}
+        st.session_state.setdefault("_prog_store", {})["e"] = {
+            "lv": selected_level, "t": tsel, "p": str(p["id"]), "n": int(nonce),
+        }
+        flush_user_profile(force=True)
         st.rerun()
 
     if graded:
@@ -1529,6 +1844,10 @@ def expert_mode():
             st.session_state.pop("ex_submitted", None)
             st.session_state["ex_nonce"] = nonce + 1
             st.rerun()
+
+    st.session_state.setdefault("_prog_store", {})["e"] = {
+        "lv": selected_level, "t": tsel, "p": str(p["id"]), "n": int(nonce),
+    }
 
 
 # =====================================================================
@@ -1736,19 +2055,20 @@ elif main_menu == "字彙管理":
                     st.rerun()
                 st.caption("提醒：刪除會讓還沒按「儲存修改」的內容消失，請先儲存再刪除。刪除後編號會重新從 1 排起。")
 
-        if st.button("產生備份檔（CSV）"):
+        if st.button("產生備份檔（CSV，含目前暱稱熟練度）"):
             try:
                 backup = load_vocab_full(active_worksheet)[HEADERS].copy()
             except Exception as e:
                 st.error(f"備份失敗：{e}")
                 st.stop()
-            for (sheet, rid), stg in st.session_state.get("srs_local", {}).items():
-                if sheet == current_sheet_name:
-                    backup.loc[backup['id'].astype(str) == rid, 'srs_stage'] = str(stg)
+            backup['srs_stage'] = [
+                str(get_user_stage(current_sheet_name, w, p))
+                for w, p in zip(backup['word'], backup['part_of_speech'])
+            ]
             st.download_button(
                 "點此下載",
                 data=backup.to_csv(index=False).encode("utf-8-sig"),
-                file_name=f"vocab_{selected_level}.csv",
+                file_name=f"vocab_{selected_level}_{current_user}.csv",
                 mime="text/csv",
             )
 
@@ -1759,11 +2079,26 @@ elif main_menu == "背誦單字":
     if df_vocab.empty:
         st.warning("目前雲端沒有單字！")
     else:
+        saved_f = st.session_state.get("_prog_store", {}).get("f")
+        if saved_f and saved_f.get("lv") == selected_level and not st.session_state.get(f"_f_applied_{selected_level}"):
+            st.session_state[f"_f_applied_{selected_level}"] = True
+            if saved_f.get("s"):
+                st.session_state[f"flash_sem_{selected_level}"] = saved_f["s"]
+            if saved_f.get("u"):
+                st.session_state[f"flash_unit_{selected_level}"] = saved_f["u"]
+            oi = saved_f.get("o")
+            if isinstance(oi, int) and 0 <= oi < len(FLASH_ORDERS):
+                st.session_state["flash_order"] = FLASH_ORDERS[oi]
+            if "h" in saved_f:
+                st.session_state["flash_hide"] = bool(saved_f["h"])
+            st.session_state["_pending_flash_restore"] = saved_f
+
         sel_sem_flash, sel_unit_flash = scope_picker(df_vocab, "flash", "選擇學期/篇章：", "選擇單元/課次：")
 
         col_o1, col_o2 = st.columns(2)
         with col_o1:
-            order_mode = st.radio("出題順序：", ["不熟的優先", "隨機", "依編號順序"], horizontal=True, key="flash_order")
+            _clamp_state("flash_order", FLASH_ORDERS)
+            order_mode = st.radio("出題順序：", FLASH_ORDERS, horizontal=True, key="flash_order")
         with col_o2:
             hide_answer = st.checkbox("先隱藏答案（自己想完再點「翻開筆記」）", key="flash_hide")
 
@@ -1772,13 +2107,40 @@ elif main_menu == "背誦單字":
         if df_filtered_flash.empty:
             st.info("這個範圍沒有單字。")
         else:
-            sig = (f"{selected_level}|{sel_sem_flash}|{sel_unit_flash}|{order_mode}|"
+            sig = (f"{current_user}|{selected_level}|{sel_sem_flash}|{sel_unit_flash}|{order_mode}|"
                    f"{len(df_filtered_flash)}|{st.session_state.get('data_ver', 0)}|{st.session_state.get('srs_ver', 0)}")
             if st.session_state.get("flash_sig") != sig:
+                rest = st.session_state.pop("_pending_flash_restore", None)
+                match_rest = (
+                    isinstance(rest, dict)
+                    and rest.get("lv") == selected_level
+                    and rest.get("s") == sel_sem_flash
+                    and rest.get("u") == sel_unit_flash
+                    and rest.get("o") == FLASH_ORDERS.index(order_mode)
+                )
+                seed = int(rest["sd"]) if (match_rest and isinstance(rest.get("sd"), int)) else random.randint(100000, 999999)
+                q = build_flash_queue(df_filtered_flash, order_mode, seed=seed)
+                start_idx = 0
+                if match_rest and q:
+                    saved_i = int(rest.get("i", 0)) if isinstance(rest.get("i"), int) else 0
+                    saved_wk = str(rest.get("wk", ""))
+                    if 0 <= saved_i < len(q) and (not saved_wk or srs_key(q[saved_i]["word"], q[saved_i]["part_of_speech"]) == saved_wk):
+                        start_idx = saved_i
+                    elif saved_wk:
+                        found = next((k for k, d in enumerate(q) if srs_key(d["word"], d["part_of_speech"]) == saved_wk), None)
+                        start_idx = found if found is not None else (saved_i % len(q))
+                    else:
+                        start_idx = saved_i % len(q)
+                    by_wk = {srs_key(d["word"], d["part_of_speech"]): d for d in q}
+                    for offset, wk_r in enumerate((rest.get("rt") or [])[:10]):
+                        base_row = by_wk.get(str(wk_r))
+                        if base_row:
+                            q.insert(min(start_idx + 2 + offset, len(q)), {**base_row, "_retry": True})
                 st.session_state.flash_sig = sig
-                st.session_state.flash_queue = build_flash_queue(df_filtered_flash, order_mode)
-                st.session_state.flash_base_count = len(st.session_state.flash_queue)
-                st.session_state.flashcard_index = 0
+                st.session_state.flash_seed = seed
+                st.session_state.flash_queue = q
+                st.session_state.flash_base_count = len(df_filtered_flash)
+                st.session_state.flashcard_index = start_idx
                 st.session_state.flash_revealed = False
 
             queue = st.session_state.flash_queue
@@ -1792,34 +2154,48 @@ elif main_menu == "背誦單字":
             if show_answer and not row.get("_long"):
                 with st.spinner("載入例句與搭配詞…"):
                     ensure_flash_long(queue, cur_idx)
-            # 進度條依不重複單字計算，不受重背卡插隊影響
-            unique_stages = {str(r["id"]): r["_stage"] for r in queue}
+            unique_stages = {srs_key(r["word"], r["part_of_speech"]): r["_stage"] for r in queue}
             mastered = sum(1 for stg in unique_stages.values() if stg >= 4)
             unique_total = max(1, len(unique_stages))
 
+            def _record_flash_prog(next_idx):
+                nr = queue[next_idx % len(queue)]
+                upcoming_retries = [srs_key(r["word"], r["part_of_speech"]) for r in queue[next_idx + 1:] if r.get("_retry")][:10]
+                st.session_state.setdefault("_prog_store", {})["f"] = {
+                    "lv": selected_level, "s": sel_sem_flash, "u": sel_unit_flash,
+                    "o": FLASH_ORDERS.index(order_mode), "h": 1 if hide_answer else 0,
+                    "sd": int(st.session_state.get("flash_seed", 0)),
+                    "i": int(next_idx % len(queue)),
+                    "wk": srs_key(nr["word"], nr["part_of_speech"]),
+                    "rt": upcoming_retries,
+                }
+                st.session_state["_prog_store"]["m"] = main_menu
+                st.session_state["_prog_store"]["l"] = selected_level
+
             def flash_move(step):
-                st.session_state.flashcard_index = (st.session_state.flashcard_index + step) % len(queue)
+                nxt = (st.session_state.flashcard_index + step) % len(queue)
+                st.session_state.flashcard_index = nxt
                 st.session_state.flash_revealed = False
+                _record_flash_prog(nxt)
+                st.session_state["_user_dirty"] = True
 
             def flash_mark(new_stage):
-                queue_srs_stage(row, new_stage)
-                # 同步佇列裡同 id 的重背卡熟練度
-                rid_str = str(row["id"])
+                set_user_stage(current_sheet_name, row, new_stage)
+                wk_cur = srs_key(row["word"], row["part_of_speech"])
                 for r in queue:
-                    if str(r["id"]) == rid_str:
+                    if srs_key(r["word"], r["part_of_speech"]) == wk_cur:
                         r["_stage"] = new_stage
-                # 「放回重背」：把這張卡插入 4 張後面再考一次（避免連續重複或無止境增長）
                 if new_stage == 0 and len(queue) > 1 and len(queue) < base_count * 2:
-                    upcoming_ids = {str(r["id"]) for r in queue[cur_idx + 1: cur_idx + 6]}
-                    if rid_str not in upcoming_ids:
+                    upcoming_wks = {srs_key(r["word"], r["part_of_speech"]) for r in queue[cur_idx + 1: cur_idx + 6]}
+                    if wk_cur not in upcoming_wks:
                         insert_pos = min(cur_idx + 4, len(queue))
                         queue.insert(insert_pos, {**row, "_retry": True})
-                if (len(st.session_state.get("srs_pending", {})) >= SRS_FLUSH_EVERY
-                        or cur_idx == len(queue) - 1):
-                    flush_srs()
                 flash_move(1)
+                if (st.session_state.get("_user_dirty_n", 0) >= AUTO_SYNC_EVERY
+                        or cur_idx == len(queue) - 1):
+                    flush_user_profile(force=True)
 
-            st.progress(mastered / unique_total, text=f"已熟練（4 顆星以上）{mastered} / {unique_total}")
+            st.progress(mastered / unique_total, text=f"{current_user} 已熟練（4 顆星以上）{mastered} / {unique_total}")
             with st.container(border=True):
                 pos_disp = str(row.get('part_of_speech', '')).strip().rstrip('.')
                 pos_html = f"<span class='fc-pos'>{esc(pos_disp)}.</span>" if pos_disp else ""
@@ -1874,7 +2250,9 @@ elif main_menu == "背誦單字":
                 if n2.button("下一張卡 ›", key="btn_next", **W_BTN):
                     flash_move(1)
                     st.rerun()
-            st.caption("「放回重背」熟練度歸零並在 4 張後再出現；「蓋章通過」+1 顆星（最高 5）。電腦快捷鍵：空白鍵翻開、1 重背、2 通過、←/→ 換卡、R 發音。")
+            st.caption("「放回重背」熟練度歸零並在 4 張後再出現；「蓋章通過」+1 顆星（最高 5）。每 3 張自動同步雲端；電腦快捷鍵：空白鍵翻開、1 重背、2 通過、←/→ 換卡、R 發音。")
+
+            _record_flash_prog(cur_idx)
 
 # =====================================================================
 # 我是拼字王
@@ -1883,176 +2261,277 @@ elif main_menu == "我是拼字王":
     if df_vocab.empty:
         st.warning("目前沒有足夠的單字來進行遊戲！")
     else:
-        game_mode = st.radio("選擇遊戲模式：", ["標準模式 (中文提示 + 發音)", "進階挑戰模式 (聽英文解釋拼單字)", "專家模式 (文意選填／克漏字)"], horizontal=True)
+        saved_g = st.session_state.get("_prog_store", {}).get("g")
+        if saved_g and saved_g.get("lv") == selected_level and not st.session_state.get(f"_g_applied_{selected_level}"):
+            st.session_state[f"_g_applied_{selected_level}"] = True
+            mi = saved_g.get("m")
+            if isinstance(mi, int) and 0 <= mi < len(GAME_MODES):
+                st.session_state["game_mode_sel"] = GAME_MODES[mi]
+            if saved_g.get("s"):
+                st.session_state[f"game_sem_{selected_level}"] = saved_g["s"]
+            if saved_g.get("u"):
+                st.session_state[f"game_unit_{selected_level}"] = saved_g["u"]
+            st.session_state["_pending_game_restore"] = saved_g
+
+        _clamp_state("game_mode_sel", GAME_MODES)
+        game_mode = st.radio("選擇遊戲模式：", GAME_MODES, horizontal=True, key="game_mode_sel")
         is_advanced = "進階" in game_mode
         if "專家" in game_mode:
+            st.session_state.setdefault("_prog_store", {})["g"] = {
+                "lv": selected_level, "m": GAME_MODES.index(game_mode),
+            }
             expert_mode()
-            st.stop()
-        st.markdown("---")
-        sel_sem_game, sel_unit_game = scope_picker(df_vocab, "game", "選擇學期/篇章範圍：", "選擇單元/課次範圍：")
-
-        game_key = f"{selected_level}|{game_mode}|{sel_sem_game}|{sel_unit_game}|{len(df_vocab)}|{st.session_state.get('data_ver', 0)}"
-        if st.session_state.get("game_key") != game_key:
-            df_filtered_game = scoped(df_vocab, sel_sem_game, sel_unit_game)
-            if is_advanced:
-                df_filtered_game = df_filtered_game[df_filtered_game['_has_adv']]
-            _wkey = df_filtered_game['word'].str.strip().str.lower()
-            df_game_queue_source = df_filtered_game[~_wkey.duplicated()].copy()
-            st.session_state.game_key = game_key
-            st.session_state.game_round = st.session_state.get("game_round", 0) + 1
-            st.session_state.game_empty = bool(df_game_queue_source.empty)
-            st.session_state.game_queue = []
-            st.session_state.game_index = 0
-            st.session_state.wrong_answers = []
-            st.session_state.is_finished = False
-            st.session_state.last_feedback = None
-            if not df_game_queue_source.empty:
-                local_srs = st.session_state.get("srs_local", {})
-                defs_by_word, rows_by_word = {}, {}
-                for rid, w, p, d, stg, rn in zip(
-                    df_filtered_game['id'], df_filtered_game['word'], df_filtered_game['part_of_speech'],
-                    df_filtered_game['definition'], df_filtered_game['srs_stage'], df_filtered_game['_row']
-                ):
-                    wl = w.strip().lower()
-                    if d.strip():
-                        defs_by_word.setdefault(wl, []).append(f"{p} {d}".strip())
-                    cur_stg = parse_stage(local_srs.get((current_sheet_name, str(rid)), stg))
-                    rows_by_word.setdefault(wl, []).append({"id": rid, "word": w, "_row": rn, "_stage": cur_stg})
-                items = df_game_queue_source[['id', 'word', 'definition', '_row']].sample(frac=1).to_dict('records')
-                for it in items:
-                    wl = it['word'].strip().lower()
-                    it['definition'] = "；".join(defs_by_word.get(wl, []))
-                    it['_all_rows'] = rows_by_word.get(wl, [{"id": it['id'], "word": it['word'], "_row": it['_row'], "_stage": 0}])
-                if is_advanced:
-                    longs, lerr = fetch_long_text(active_worksheet, {str(it['id']): (it['word'], int(it['_row'])) for it in items})
-                    if lerr:
-                        st.session_state.game_key = None
-                        st.error(f"讀取英文釋義失敗：{lerr}")
-                        st.stop()
-                    for it in items:
-                        it['advanced_sentence'] = longs.get(str(it['id']), {}).get('advanced_sentence', '')
-                    items = [it for it in items if it['advanced_sentence'].strip()]
-                    st.session_state.game_empty = not items
-                st.session_state.game_queue = items
-
-        if st.session_state.get("game_empty"):
-            if is_advanced:
-                st.info("這個範圍內的單字都還沒有「英文釋義」，進階模式沒有題目可出。請改用標準模式，或先補上英文釋義。")
-            else:
-                st.info("這個範圍沒有單字。")
         else:
-            if st.session_state.game_index >= len(st.session_state.game_queue):
-                st.session_state.is_finished = True
+            st.markdown("---")
+            sel_sem_game, sel_unit_game = scope_picker(df_vocab, "game", "選擇學期/篇章範圍：", "選擇單元/課次範圍：")
 
-            if st.session_state.get("is_finished", False):
-                # 測驗結束時立刻把這輪熟練度變動寫回雲端，避免關閉分頁而遺失
-                if st.session_state.get("srs_pending"):
-                    if not flush_srs():
-                        st.warning("熟練度同步失敗（網路或 Google 限速），資料還留在本機，之後會自動重試。")
-                st.subheader("🎉 測驗圓滿結束！")
-                wrong = st.session_state.get("wrong_answers", [])
-                total_q = len(st.session_state.game_queue)
-                st.markdown(f"答對 **{total_q - len(wrong)}** / {total_q} 題")
-                if wrong:
-                    st.markdown("**答錯的單字：**")
-                    for w in wrong:
-                        st.markdown(f"- `{w['word']}`　{w.get('definition', '')}")
-                    if st.button("只重考答錯的題目", type="primary", **W_BTN):
-                        retry = list(wrong)
-                        random.shuffle(retry)
-                        st.session_state.game_round = st.session_state.get("game_round", 0) + 1
-                        st.session_state.game_queue = retry
-                        st.session_state.game_index = 0
-                        st.session_state.wrong_answers = []
-                        st.session_state.is_finished = False
-                        st.session_state.last_feedback = None
-                        st.rerun()
-                if st.button("重新挑戰本範圍", **W_BTN):
-                    st.session_state.game_key = None
-                    st.rerun()
+            game_key = f"{current_user}|{selected_level}|{game_mode}|{sel_sem_game}|{sel_unit_game}|{len(df_vocab)}|{st.session_state.get('data_ver', 0)}"
+            if st.session_state.get("game_key") != game_key:
+                rest_g = st.session_state.pop("_pending_game_restore", None)
+                match_g = (
+                    isinstance(rest_g, dict)
+                    and rest_g.get("lv") == selected_level
+                    and rest_g.get("m") == GAME_MODES.index(game_mode)
+                    and rest_g.get("s") == sel_sem_game
+                    and rest_g.get("u") == sel_unit_game
+                )
+                g_seed = int(rest_g["sd"]) if (match_g and isinstance(rest_g.get("sd"), int)) else random.randint(100000, 999999)
+
+                df_filtered_game = scoped(df_vocab, sel_sem_game, sel_unit_game)
+                if is_advanced:
+                    df_filtered_game = df_filtered_game[df_filtered_game['_has_adv']]
+                _wkey = df_filtered_game['word'].str.strip().str.lower()
+                df_game_queue_source = df_filtered_game[~_wkey.duplicated()].copy()
+                st.session_state.game_key = game_key
+                st.session_state.game_seed = g_seed
+                st.session_state.game_is_retry = False
+                st.session_state.game_round = st.session_state.get("game_round", 0) + 1
+                st.session_state.game_empty = bool(df_game_queue_source.empty)
+                st.session_state.game_queue = []
+                st.session_state.game_index = 0
+                st.session_state.wrong_answers = []
+                st.session_state.is_finished = False
+                st.session_state.last_feedback = None
+                if not df_game_queue_source.empty:
+                    defs_by_word, rows_by_word = {}, {}
+                    for rid, w, p, d, rn in zip(
+                        df_filtered_game['id'], df_filtered_game['word'], df_filtered_game['part_of_speech'],
+                        df_filtered_game['definition'], df_filtered_game['_row']
+                    ):
+                        wl = w.strip().lower()
+                        if d.strip():
+                            defs_by_word.setdefault(wl, []).append(f"{p} {d}".strip())
+                        cur_stg = get_user_stage(current_sheet_name, w, p)
+                        rows_by_word.setdefault(wl, []).append({
+                            "id": rid, "word": w, "part_of_speech": p, "_row": rn, "_stage": cur_stg
+                        })
+                    items = df_game_queue_source[['id', 'word', 'part_of_speech', 'definition', '_row']].to_dict('records')
+                    random.Random(g_seed).shuffle(items)
+                    for it in items:
+                        wl = it['word'].strip().lower()
+                        it['definition'] = "；".join(defs_by_word.get(wl, []))
+                        it['_all_rows'] = rows_by_word.get(wl, [{
+                            "id": it['id'], "word": it['word'], "part_of_speech": it['part_of_speech'],
+                            "_row": it['_row'], "_stage": 0
+                        }])
+                    if is_advanced:
+                        longs, lerr = fetch_long_text(active_worksheet, {str(it['id']): (it['word'], int(it['_row'])) for it in items})
+                        if lerr:
+                            st.session_state.game_key = None
+                            st.error(f"讀取英文釋義失敗：{lerr}")
+                            st.stop()
+                        for it in items:
+                            it['advanced_sentence'] = longs.get(str(it['id']), {}).get('advanced_sentence', '')
+                        items = [it for it in items if it['advanced_sentence'].strip()]
+                        st.session_state.game_empty = not items
+                    if match_g and items:
+                        by_w = {it["word"].strip().lower(): it for it in items}
+                        saved_rq = rest_g.get("rq")
+                        if isinstance(saved_rq, list) and saved_rq:
+                            rq_items = [by_w[str(w).lower()] for w in saved_rq if str(w).lower() in by_w]
+                            if rq_items:
+                                items = rq_items
+                                st.session_state.game_is_retry = True
+                        saved_gi = int(rest_g.get("i", 0)) if isinstance(rest_g.get("i"), int) else 0
+                        st.session_state.game_index = max(0, min(saved_gi, len(items)))
+                        st.session_state.wrong_answers = [
+                            by_w[str(w).lower()] for w in (rest_g.get("w") or []) if str(w).lower() in by_w
+                        ]
+                        st.session_state.is_finished = bool(rest_g.get("fin")) or st.session_state.game_index >= len(items)
+                    st.session_state.game_queue = items
+
+            if st.session_state.get("game_empty"):
+                if is_advanced:
+                    st.info("這個範圍內的單字都還沒有「英文釋義」，進階模式沒有題目可出。請改用標準模式，或先補上英文釋義。")
+                else:
+                    st.info("這個範圍沒有單字。")
             else:
-                current_item = st.session_state.game_queue[st.session_state.game_index]
-                target_word = str(current_item['word']).strip()
-                target_def = str(current_item['definition']).strip() or "(尚無中文釋義)"
-                target_adv_def = str(current_item.get('advanced_sentence', '')).strip()
+                def _record_game_prog():
+                    g_entry = {
+                        "lv": selected_level, "m": GAME_MODES.index(game_mode),
+                        "s": sel_sem_game, "u": sel_unit_game,
+                        "sd": int(st.session_state.get("game_seed", 0)),
+                        "i": int(st.session_state.get("game_index", 0)),
+                        "w": [x["word"].strip().lower() for x in st.session_state.get("wrong_answers", [])][:100],
+                        "fin": 1 if st.session_state.get("is_finished") else 0,
+                    }
+                    if st.session_state.get("game_is_retry"):
+                        g_entry["rq"] = [x["word"].strip().lower() for x in st.session_state.get("game_queue", [])][:100]
+                    st.session_state.setdefault("_prog_store", {})["g"] = g_entry
+                    st.session_state["_prog_store"]["m"] = main_menu
+                    st.session_state["_prog_store"]["l"] = selected_level
 
-                total_q_count = len(st.session_state.game_queue)
-                current_q_num = st.session_state.game_index + 1
-                game_round = st.session_state.get("game_round", 0)
+                if st.session_state.game_index >= len(st.session_state.game_queue):
+                    st.session_state.is_finished = True
 
-                with st.container(border=True):
-                    st.progress((current_q_num - 1) / total_q_count, text=f"第 {current_q_num} / {total_q_count} 題")
-
-                    if not is_advanced:
-                        st.markdown(
-                            f"<div class='fc-ruled'><div class='fc-def fc-def-center'><span>{esc(target_def)}</span></div></div>",
-                            unsafe_allow_html=True
-                        )
-                        speech_buttons(target_word, justify="center")
-                    else:
-                        st.caption("聽英文解釋，拼出單字")
-                        st.markdown(
-                            f"<div class='fc-ruled'><div class='fc-line' style='text-align:center'>"
-                            f"{esc(mask_word(target_adv_def, target_word))}</div></div>",
-                            unsafe_allow_html=True
-                        )
-                        speech_buttons(mask_word(target_adv_def, target_word, repl="blank"), justify="center")
-
-                    st.markdown(f"<div class='fc-hint'>{hint_html(target_word)}</div>", unsafe_allow_html=True)
-
-                    if st.session_state.get("last_feedback"):
-                        fb = st.session_state.last_feedback
-                        if fb["type"] == "success":
-                            st.success(fb["msg"])
-                        else:
-                            st.error(fb["msg"])
-                            if fb.get("diff_html"):
-                                st.markdown(fb["diff_html"], unsafe_allow_html=True)
-                        if st.button("下一題 ›", type="primary", **W_BTN):
+                if st.session_state.get("is_finished", False):
+                    _record_game_prog()
+                    if st.session_state.get("_user_dirty"):
+                        if not flush_user_profile(force=True):
+                            st.warning("進度同步失敗（網路或 Google 限速），請稍後按右上角「💾 同步進度」。")
+                    st.subheader("🎉 測驗圓滿結束！")
+                    wrong = st.session_state.get("wrong_answers", [])
+                    total_q = len(st.session_state.game_queue)
+                    st.markdown(f"答對 **{total_q - len(wrong)}** / {total_q} 題")
+                    if wrong:
+                        st.markdown("**答錯的單字：**")
+                        for w in wrong:
+                            st.markdown(f"- `{w['word']}`　{w.get('definition', '')}")
+                        if st.button("只重考答錯的題目", type="primary", **W_BTN):
+                            retry = list(wrong)
+                            random.shuffle(retry)
+                            st.session_state.game_round = st.session_state.get("game_round", 0) + 1
+                            st.session_state.game_queue = retry
+                            st.session_state.game_is_retry = True
+                            st.session_state.game_index = 0
+                            st.session_state.wrong_answers = []
+                            st.session_state.is_finished = False
                             st.session_state.last_feedback = None
-                            st.session_state.game_index += 1
-                            if st.session_state.game_index >= len(st.session_state.game_queue):
-                                st.session_state.is_finished = True
-                                if st.session_state.get("srs_pending"):
-                                    if not flush_srs():
-                                        st.session_state["_warn"] = "熟練度同步失敗（網路或 Google 限速），資料還留在本機，之後會自動重試。"
+                            _record_game_prog()
+                            flush_user_profile(force=True)
                             st.rerun()
-                    else:
-                        with st.form(key=f"quiz_form_{game_round}_{st.session_state.game_index}"):
-                            f_col1, f_col2 = st.columns([4, 1], gap="small")
-                            with f_col1:
-                                user_ans = st.text_input(
-                                    "輸入答案", placeholder="在此輸入拼寫答案...",
-                                    key=f"ans_input_{game_round}_{st.session_state.game_index}",
-                                    label_visibility="collapsed"
-                                )
-                            with f_col2:
-                                submitted = st.form_submit_button("送出", type="primary", **W_FORM)
+                    if st.button("重新挑戰本範圍", **W_BTN):
+                        st.session_state.game_key = None
+                        st.session_state.game_is_retry = False
+                        st.session_state.setdefault("_prog_store", {}).pop("g", None)
+                        flush_user_profile(force=True)
+                        st.rerun()
+                else:
+                    current_item = st.session_state.game_queue[st.session_state.game_index]
+                    target_word = str(current_item['word']).strip()
+                    target_def = str(current_item['definition']).strip() or "(尚無中文釋義)"
+                    target_adv_def = str(current_item.get('advanced_sentence', '')).strip()
 
-                            if submitted:
-                                matched_rows = current_item.get("_all_rows", [current_item])
-                                if norm_answer(user_ans) == norm_answer(target_word):
-                                    # 拼對 → 同單字所有詞性熟練度 +1（最高 5）
-                                    for r in matched_rows:
-                                        queue_srs_stage(r, min(r.get("_stage", 0) + 1, 5))
-                                    st.session_state["srs_ver"] = st.session_state.get("srs_ver", 0) + 1
-                                    st.session_state.last_feedback = {"type": "success", "msg": f"答對了！就是 `{target_word}`（熟練度 +1 ★）"}
-                                else:
-                                    st.session_state.wrong_answers.append(current_item)
-                                    # 拼錯 → 同單字所有詞性熟練度歸零
-                                    for r in matched_rows:
-                                        queue_srs_stage(r, 0)
-                                    st.session_state["srs_ver"] = st.session_state.get("srs_ver", 0) + 1
-                                    st.session_state.last_feedback = {
-                                        "type": "error",
-                                        "msg": f"答錯囉！正確答案是：`{target_word}`",
-                                        "diff_html": spelling_diff_html(user_ans, target_word),
-                                    }
+                    total_q_count = len(st.session_state.game_queue)
+                    current_q_num = st.session_state.game_index + 1
+                    game_round = st.session_state.get("game_round", 0)
+
+                    with st.container(border=True):
+                        st.progress((current_q_num - 1) / total_q_count, text=f"第 {current_q_num} / {total_q_count} 題")
+
+                        if not is_advanced:
+                            st.markdown(
+                                f"<div class='fc-ruled'><div class='fc-def fc-def-center'><span>{esc(target_def)}</span></div></div>",
+                                unsafe_allow_html=True
+                            )
+                            speech_buttons(target_word, justify="center")
+                        else:
+                            st.caption("聽英文解釋，拼出單字")
+                            st.markdown(
+                                f"<div class='fc-ruled'><div class='fc-line' style='text-align:center'>"
+                                f"{esc(mask_word(target_adv_def, target_word))}</div></div>",
+                                unsafe_allow_html=True
+                            )
+                            speech_buttons(mask_word(target_adv_def, target_word, repl="blank"), justify="center")
+
+                        st.markdown(f"<div class='fc-hint'>{hint_html(target_word)}</div>", unsafe_allow_html=True)
+
+                        if st.session_state.get("last_feedback"):
+                            fb = st.session_state.last_feedback
+                            if fb["type"] == "success":
+                                st.success(fb["msg"])
+                            else:
+                                st.error(fb["msg"])
+                                if fb.get("diff_html"):
+                                    st.markdown(fb["diff_html"], unsafe_allow_html=True)
+                            if st.button("下一題 ›", type="primary", **W_BTN):
+                                st.session_state.last_feedback = None
+                                st.session_state.game_index += 1
+                                if st.session_state.game_index >= len(st.session_state.game_queue):
+                                    st.session_state.is_finished = True
+                                _record_game_prog()
+                                if (st.session_state.is_finished
+                                        or st.session_state.get("_user_dirty_n", 0) >= AUTO_SYNC_EVERY):
+                                    if not flush_user_profile(force=True):
+                                        st.session_state["_warn"] = "進度同步失敗（網路或 Google 限速），請稍後按「💾 同步進度」。"
                                 st.rerun()
+                        else:
+                            with st.form(key=f"quiz_form_{game_round}_{st.session_state.game_index}"):
+                                f_col1, f_col2 = st.columns([4, 1], gap="small")
+                                with f_col1:
+                                    user_ans = st.text_input(
+                                        "輸入答案", placeholder="在此輸入拼寫答案...",
+                                        key=f"ans_input_{game_round}_{st.session_state.game_index}",
+                                        label_visibility="collapsed"
+                                    )
+                                with f_col2:
+                                    submitted = st.form_submit_button("送出", type="primary", **W_FORM)
+
+                                if submitted:
+                                    matched_rows = current_item.get("_all_rows", [current_item])
+                                    if norm_answer(user_ans) == norm_answer(target_word):
+                                        for r in matched_rows:
+                                            set_user_stage(current_sheet_name, r, min(r.get("_stage", 0) + 1, 5))
+                                        st.session_state["srs_ver"] = st.session_state.get("srs_ver", 0) + 1
+                                        st.session_state.last_feedback = {"type": "success", "msg": f"答對了！就是 `{target_word}`（熟練度 +1 ★）"}
+                                    else:
+                                        st.session_state.wrong_answers.append(current_item)
+                                        for r in matched_rows:
+                                            set_user_stage(current_sheet_name, r, 0)
+                                        st.session_state["srs_ver"] = st.session_state.get("srs_ver", 0) + 1
+                                        st.session_state.last_feedback = {
+                                            "type": "error",
+                                            "msg": f"答錯囉！正確答案是：`{target_word}`",
+                                            "diff_html": spelling_diff_html(user_ans, target_word),
+                                        }
+                                    _record_game_prog()
+                                    st.rerun()
+
+                    _record_game_prog()
 
 elif main_menu == "文章管理":
     article_manager()
 
-st.markdown("<p style='text-align:center; opacity:.5; font-size:12px; margin-top:2rem;'>版權所有，切勿模仿</p>", unsafe_allow_html=True)
+# 記錄目前頁籤與級別，並偵測位置是否變動
+_ps = st.session_state.setdefault("_prog_store", {})
+_ps["m"] = main_menu
+_ps["l"] = selected_level
+_cur_snap = _pack_json(_ps)
+if _cur_snap != st.session_state.get("_last_prog_snap"):
+    st.session_state["_last_prog_snap"] = _cur_snap
+    st.session_state["_user_dirty"] = True
+
+# 頁尾：重設個人進度（不影響其他暱稱與雲端單字庫）
+with st.expander(f"⚙️ 管理「{current_user}」的個人進度"):
+    reset_stars = st.checkbox("連同 0～5 顆星熟練度也一起歸零（預設只重設背誦／測驗位置）", value=False)
+    if st.button("重設我的進度", key="btn_reset_prog", **W_BTN):
+        st.session_state["_prog_store"] = {}
+        if reset_stars:
+            st.session_state["_user_srs"] = {lv: {} for lv in LEVELS}
+        with st.spinner("重設並同步中…"):
+            ok = flush_user_profile(force=True)
+        for _k in ("flash_sig", "flash_queue", "game_key", "game_queue",
+                   "wrong_answers", "is_finished", "last_feedback", "ex_submitted",
+                   "_pending_flash_restore", "_pending_game_restore"):
+            st.session_state.pop(_k, None)
+        for _lv in LEVELS:
+            for _pf in ("_f_applied_", "_g_applied_", "_e_applied_"):
+                st.session_state.pop(f"{_pf}{_lv}", None)
+        st.session_state["_flash"] = f"已重設「{current_user}」的進度" + ("與熟練度" if reset_stars else "")
+        if not ok:
+            st.session_state["_warn"] = "雲端同步失敗，請稍後再按一次「💾 同步進度」。"
+        st.rerun()
+
+st.markdown("<p style='text-align:center; opacity:.5; font-size:12px; margin-top:.8rem;'>版權所有，切勿模仿</p>", unsafe_allow_html=True)
 
 # ===== 檔案結束（看到這一行代表程式碼完整）=====
