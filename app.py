@@ -1,3 +1,4 @@
+import difflib
 import hmac
 import html
 import inspect
@@ -36,8 +37,8 @@ st.markdown("""
 <style>
 :root {
   --acc:#4F6FE0; --acc-hover:#3F5BC4; --acc-soft:rgba(79,111,224,.16);
-  --ok:#2FA37A;  --ok-soft:rgba(47,163,122,.14);
-  --bad:#E0675F; --bad-soft:rgba(224,103,95,.14);
+  --ok:#2FA37A;  --ok-soft:rgba(47,163,122,.15);
+  --bad:#E0675F; --bad-soft:rgba(224,103,95,.15);
   --card:rgba(128,128,128,.055);
   --line:rgba(128,128,128,.34);
   --rule:rgba(128,128,128,.19);
@@ -56,6 +57,12 @@ h3 { font-size:18px !important; line-height:1.4 !important; }
 [data-testid="stMetricValue"] { font-size:clamp(20px,4.6vw,24px) !important; font-weight:700 !important; line-height:1.4 !important; overflow:visible !important; }
 [data-testid="stMetricLabel"] { font-size:13px !important; opacity:.75; letter-spacing:.04em; }
 [data-testid="stMetricValue"] > div, [data-testid="stMetricLabel"] > div { overflow:visible !important; text-overflow:clip !important; }
+
+/* 收掉隱形發音初始化 iframe 佔用的空白縫隙 */
+[data-testid="stElementContainer"]:has(> iframe[height="0"]),
+.element-container:has(> iframe[height="0"]) {
+  display:none !important; height:0 !important; margin:0 !important; padding:0 !important;
+}
 
 /* ---------- 風格三：日系索引筆記卡（微銳角＋底部兩層疊卡邊緣，淺深色皆適配） ---------- */
 [data-testid="stVerticalBlockBorderWrapper"] {
@@ -120,9 +127,9 @@ h3 { font-size:18px !important; line-height:1.4 !important; }
   background:var(--acc-hover) !important; border-color:var(--acc-hover) !important; }
 .stButton button:focus-visible, .stFormSubmitButton button:focus-visible { outline:none !important; box-shadow:0 0 0 3px var(--acc-soft) !important; }
 
-/* 背誦：印章風「不記得」（虛線紅框）／「記得」（內縮虛線雙框綠章）／前後翻卡 */
+/* 背誦：印章風「放回重背」（虛線紅框）／「蓋章通過」（內縮虛線雙框綠章）／前後翻卡 */
 .st-key-btn_know button {
-  min-height:54px; font-size:16px; letter-spacing:.05em;
+  min-height:54px; font-size:16px; letter-spacing:.05em; white-space:nowrap;
   background:var(--ok-soft) !important; border:2px solid var(--ok) !important; color:var(--ok) !important;
   outline:1px dashed var(--ok); outline-offset:-5px;
 }
@@ -131,7 +138,7 @@ h3 { font-size:18px !important; line-height:1.4 !important; }
 .st-key-btn_know button:hover p { color:#fff !important; }
 
 .st-key-btn_forget button {
-  min-height:54px; font-size:16px; letter-spacing:.05em;
+  min-height:54px; font-size:16px; letter-spacing:.05em; white-space:nowrap;
   background:transparent !important; border:1.5px dashed var(--bad) !important; color:var(--bad) !important;
 }
 .st-key-btn_forget button p { color:var(--bad) !important; font-weight:700; }
@@ -168,7 +175,12 @@ div[data-baseweb="input"]:focus-within, div[data-baseweb="textarea"]:focus-withi
 }
 .fc-meta {
   display:flex; justify-content:space-between; align-items:center;
-  font-size:13px; opacity:.78; letter-spacing:.04em; margin-bottom:6px;
+  font-size:13px; opacity:.8; letter-spacing:.04em; margin-bottom:6px;
+}
+.fc-retry {
+  display:inline-block; margin-left:8px; padding:0 6px; border-radius:3px;
+  font-size:11px; font-weight:700; color:var(--bad);
+  border:1px dashed var(--bad); background:var(--bad-soft);
 }
 .fc-stars { letter-spacing:2px; font-size:14px; }
 .fc-stars .on { color:var(--acc); }
@@ -235,6 +247,31 @@ div[data-baseweb="input"]:focus-within, div[data-baseweb="textarea"]:focus-withi
   );
 }
 
+/* 專家模式文內批改標記 */
+.ex-ok {
+  display:inline-block; padding:0 7px; border-radius:3px; line-height:26px;
+  background:var(--ok-soft); border:1px solid var(--ok); color:var(--ok); font-weight:700;
+}
+.ex-bad {
+  display:inline-block; padding:0 7px; border-radius:3px; line-height:26px;
+  background:var(--bad-soft); border:1px dashed var(--bad);
+}
+.ex-bad s { color:var(--bad); opacity:.9; }
+.ex-bad b { color:var(--ok); }
+
+/* 拼字王字母比對高亮 */
+.sp-diff {
+  margin:8px 0 12px; padding:10px 14px; border-radius:4px;
+  border:1px dashed var(--bad); background:var(--bad-soft);
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:15px; line-height:1.9;
+}
+.sp-diff-lbl {
+  display:inline-block; min-width:4.8em; font-family:inherit; font-size:13px;
+  opacity:.78; font-weight:600;
+}
+.sp-err { background:var(--bad); color:#fff; padding:1px 3px; border-radius:2px; font-weight:700; }
+.sp-fix { background:var(--ok); color:#fff; padding:1px 3px; border-radius:2px; font-weight:700; }
+
 /* 發音按鈕：虛線郵戳／印章鈕 */
 .vsp-wrap { display:flex; gap:8px; align-items:center; margin:10px 0 4px; flex-wrap:wrap; }
 .vsp-btn {
@@ -266,6 +303,7 @@ div[data-baseweb="input"]:focus-within, div[data-baseweb="textarea"]:focus-withi
   [data-testid="stVerticalBlockBorderWrapper"] { padding:16px !important; }
   [data-testid="stMetric"] { padding:8px 12px !important; }
   .st-key-menu_sel button { padding:0 12px !important; font-size:14px !important; }
+  .st-key-btn_know button, .st-key-btn_forget button { font-size:15px !important; }
 }
 @media (min-width:900px) { .stApp { font-size:17px; } .fc-line { font-size:17px; } }
 @media (pointer:coarse) { [data-baseweb="select"] > div, .stTextInput input { min-height:44px; } }
@@ -274,33 +312,57 @@ div[data-baseweb="input"]:focus-within, div[data-baseweb="textarea"]:focus-withi
 """, unsafe_allow_html=True)
 
 # ---------------------------------------------------------------------
-# 輕量發音：按鈕只是一小段 HTML，不再每換一張卡／每答一題就新建一個 iframe。
-# 只放一個「內容固定不變」的隱形 iframe，負責在瀏覽器裡安裝一次「點按鈕 → 唸出來」。
+# 輕量發音 ＋ 背誦單字鍵盤快捷鍵（只在瀏覽器安裝一次，不重複綁定）
+# 快捷鍵（非輸入框焦點時）：Space 翻開答案、1 放回重背、2 蓋章通過、←/→ 上下張卡、R 美式發音
 # ---------------------------------------------------------------------
 SPEECH_INIT_HTML = """
 <script>
 (function () {
   var p = window.parent;
-  if (!p || p.__vspInit) return;
+  if (!p || p.__vspVer === 2) return;
   try {
-    p.__vspInit = true;
+    p.__vspVer = 2;
     var s = p.document.createElement('script');
     s.textContent = '(' + function () {
-      document.addEventListener('click', function (e) {
-        var b = e.target && e.target.closest ? e.target.closest('.vsp-btn') : null;
-        if (!b) return;
-        var t = b.getAttribute('data-t');
-        if (!t) return;
-        speechSynthesis.cancel();
-        var u = new SpeechSynthesisUtterance(t);
-        u.lang = b.getAttribute('data-l') || 'en-US';
-        u.rate = 0.9;
-        speechSynthesis.speak(u);
-      }, true);
+      if (!window.__vspClickBound) {
+        window.__vspClickBound = true;
+        document.addEventListener('click', function (e) {
+          var b = e.target && e.target.closest ? e.target.closest('.vsp-btn') : null;
+          if (!b) return;
+          var t = b.getAttribute('data-t');
+          if (!t) return;
+          speechSynthesis.cancel();
+          var u = new SpeechSynthesisUtterance(t);
+          u.lang = b.getAttribute('data-l') || 'en-US';
+          u.rate = 0.9;
+          speechSynthesis.speak(u);
+        }, true);
+      }
+      if (!window.__vspKeyBound) {
+        window.__vspKeyBound = true;
+        document.addEventListener('keydown', function (e) {
+          if (e.metaKey || e.ctrlKey || e.altKey) return;
+          var el = document.activeElement;
+          if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
+          var sel = null;
+          if (e.code === 'Space') sel = '.st-key-btn_reveal button';
+          else if (e.key === '1') sel = '.st-key-btn_forget button';
+          else if (e.key === '2') sel = '.st-key-btn_know button';
+          else if (e.key === 'ArrowLeft') sel = '.st-key-btn_prev button';
+          else if (e.key === 'ArrowRight') sel = '.st-key-btn_next button';
+          else if (e.key === 'r' || e.key === 'R') sel = '.vsp-btn';
+          if (!sel) return;
+          var target = document.querySelector(sel);
+          if (target) {
+            e.preventDefault();
+            target.click();
+          }
+        });
+      }
     }.toString() + ')();';
     p.document.head.appendChild(s);
   } catch (err) {
-    p.__vspInit = false;
+    p.__vspVer = 0;
   }
 })();
 </script>
@@ -619,8 +681,19 @@ def save_all_vocab_to_sheet(_worksheet, df):
         if len(rows) + 1 > _worksheet.row_count:
             _worksheet.resize(rows=len(rows) + 200)
         _worksheet.update(values=rows, range_name="A1", value_input_option="RAW")
-        _worksheet.batch_clear([f"A{len(rows) + 1}:J"])
-        st.session_state["srs_local"] = {}
+        try:
+            _worksheet.batch_clear([f"A{len(rows) + 1}:J"])
+        except Exception as ce:
+            # 若表格實際列數剛好等於 len(rows)（沒有多餘尾列）就無須清除
+            if "exceeds grid limits" not in str(ce).lower():
+                raise
+        # 只清掉「這個級別」的本機與待寫熟練度（因為列號可能因刪除而變動），不動其他級別
+        sheet_title = _worksheet.title
+        for store in ("srs_local", "srs_pending"):
+            d = st.session_state.get(store)
+            if isinstance(d, dict):
+                for k in [k for k in d if k[0] == sheet_title]:
+                    d.pop(k, None)
         drop_caches()
         return True, "成功"
     except Exception as e:
@@ -852,11 +925,58 @@ def stage_stars(stage):
     return "".join(f"<span class='{'on' if i < stage else 'off'}'>{'★' if i < stage else '☆'}</span>" for i in range(5))
 
 
+def _word_variant_pattern(token):
+    """產生單字的常見詞尾變化正規表示式（原形、去 e 加 ing/ed、去 y 加 ied/ies、重複字尾等）。"""
+    w = token.strip()
+    low = w.lower()
+    pats = [re.escape(w) + r'\w*']
+    if len(low) > 3 and low.endswith('e'):
+        pats.append(re.escape(w[:-1]) + r'(?:ing|ed|es|er|ers|est|able|ible|ion|ions|ation|ations)\b')
+    if len(low) > 3 and low.endswith('y') and low[-2] not in 'aeiou':
+        pats.append(re.escape(w[:-1]) + r'i(?:ed|es|er|ers|est|ly|ness)\b')
+    if len(low) > 2 and low[-1] not in 'aeiouwxy' and low[-2] in 'aeiou':
+        pats.append(re.escape(w + w[-1]) + r'(?:ed|ing|er|ers|est)\b')
+    return '(?:' + '|'.join(pats) + ')'
+
+
 def mask_word(text, word, repl="____"):
-    """把釋義裡出現的答案單字（含 -ing、-ed 等變化）遮起來，避免進階模式直接洩漏答案。"""
+    """把釋義裡出現的答案單字（含去 e 加 ing、去 y 加 ied、重複字尾等變化）遮起來，避免進階模式洩漏答案。"""
     if not text or not word:
         return text
-    return re.sub(r'\b' + re.escape(word.strip()) + r'\w*', repl, text, flags=re.IGNORECASE)
+    parts = [p for p in word.strip().split() if p]
+    if not parts:
+        return text
+    if len(parts) == 1:
+        pat = r'\b' + _word_variant_pattern(parts[0])
+    else:
+        pat = r'\b' + _word_variant_pattern(parts[0]) + r'(?:\s+' + r'\s+'.join(re.escape(p) for p in parts[1:]) + r')\b'
+    return re.sub(pat, repl, text, flags=re.IGNORECASE)
+
+
+def spelling_diff_html(user_ans, target_word):
+    """把使用者拼錯的字與正確答案做逐字比對高亮，一眼看出哪裡拼錯。"""
+    a = " ".join(str(user_ans).strip().lower().split())
+    b = " ".join(str(target_word).strip().lower().split())
+    sm = difflib.SequenceMatcher(None, a, b)
+    u_out, t_out = [], []
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        ua, tb = esc(a[i1:i2]), esc(b[j1:j2])
+        if tag == "equal":
+            u_out.append(ua)
+            t_out.append(tb)
+        else:
+            if ua:
+                u_out.append(f"<span class='sp-err'>{ua}</span>")
+            if tb:
+                t_out.append(f"<span class='sp-fix'>{tb}</span>")
+    u_disp = "".join(u_out) or "<span style='opacity:.6'>（空白）</span>"
+    t_disp = "".join(t_out)
+    return (
+        f"<div class='sp-diff'>"
+        f"<div><span class='sp-diff-lbl'>你拼的：</span>{u_disp}</div>"
+        f"<div><span class='sp-diff-lbl'>正確為：</span>{t_disp}</div>"
+        f"</div>"
+    )
 
 
 def norm_answer(s):
@@ -1044,6 +1164,7 @@ if _pend and ((main_menu != "背誦單字" and not _in_game) or any(k[0] != curr
 # 專家模式：國中部／TOEIC = 克漏字；高中部 = 文意選填
 # ---------------------------------------------------------------------
 BLANK_RE = re.compile(r'\[\[(.+?)\]\]')
+PASSAGE_HEAD_RE = re.compile(r"^[ \t]*[#*>\-\s]*【([^】]+)】.*$", flags=re.M)
 LETTERS = [chr(65 + i) for i in range(26)]
 LEVEL_TYPES = {
     "國中部": ["藝術", "歷史", "財經", "醫療", "科學", "生活"],
@@ -1058,6 +1179,23 @@ def _types():
 
 def _preview(p, n=24):
     return re.sub(r"\s+", " ", BLANK_RE.sub("＿＿", p["text"]))[:n]
+
+
+def _parse_passages_input(raw_text, fallback_type, allowed_types):
+    """拆出貼上的單篇或多篇文章；容許 AI 在【類型】前後多加粗體 **、標題 # 或附註文字。"""
+    text = (raw_text or "").strip()
+    if not text:
+        return []
+    marks = PASSAGE_HEAD_RE.split(text)
+    items = []
+    for k in range(1, len(marks) - 1, 2):
+        ty = marks[k].strip()
+        body = marks[k + 1].strip()
+        if ty in allowed_types and body:
+            items.append((ty, body))
+    if not items:
+        items = [(fallback_type.strip(), text)]
+    return items
 
 
 def article_prompt_text(level, words, n_blank, n_chars):
@@ -1178,14 +1316,16 @@ def article_manager():
         x = st.text_area("文章（單字題用 [[單字]]；文法題用 [[答案|選項2|選項3|選項4]]）　可整段貼上多篇（每篇開頭有【類型】）",
                          key="ex_text", height=200,
                          placeholder=f"【{_types()[0]}】\nLast week I [[decided]] to visit a museum. ...")
+        preview_items = _parse_passages_input(x, t, _types())
+        if preview_items:
+            summary = "、".join(f"【{ty}】{len(BLANK_RE.findall(tx))}格" for ty, tx in preview_items)
+            total_blanks = sum(len(BLANK_RE.findall(tx)) for _, tx in preview_items)
+            st.info(f"偵測到 {len(preview_items)} 篇文章（共 {total_blanks} 格）：{summary}")
         if st.button("儲存文章", **W_BTN, key="ex_save"):
-            items = []
-            marks = re.split(r"^[ \t]*【(.+?)】[ \t]*$", x, flags=re.M)
-            for k in range(1, len(marks) - 1, 2):
-                if marks[k].strip() in _types() and marks[k + 1].strip():
-                    items.append((marks[k].strip(), marks[k + 1].strip()))
+            items = preview_items
             if not items:
-                items = [(t.strip(), x.strip())]
+                st.warning("請先貼上文章內容。")
+                st.stop()
             problems = []
             for ty, tx in items:
                 inner = BLANK_RE.findall(tx)
@@ -1293,9 +1433,9 @@ def expert_mode():
             pool_all.append(w)
             pool_by_pos.setdefault(ps_.strip().lower(), []).append(w)
 
+    bank = []
     if kind == "文意選填":
         rng = random.Random(f"{pid}-bank-{nonce}")
-        # 去重並限制字庫最多 26 個（A~Z），避免重複選項或字母超出範圍
         seen_low, unique_ans = set(), []
         for a in answers:
             if a.lower() not in seen_low:
@@ -1324,7 +1464,40 @@ def expert_mode():
             rng.shuffle(o)
             opts_of.append(o)
 
-    body = "".join(esc(seg) if i % 2 == 0 else f"<b>（{i // 2 + 1}）＿＿＿＿</b>" for i, seg in enumerate(parts))
+    res = st.session_state.get("ex_submitted")
+    graded = bool(res and res.get("sig") == run_sig)
+    saved_picks, given, right = [], [], []
+    if graded:
+        saved_picks = res["picks"]
+        if kind == "文意選填":
+            given = [bank[LETTERS.index(pk)] if pk in LETTERS and LETTERS.index(pk) < len(bank) else "" for pk in saved_picks]
+        else:
+            given = [pk if pk != "（選擇）" else "" for pk in saved_picks]
+        right = [norm_answer(g) == norm_answer(a) for g, a in zip(given, answers)]
+
+    # 批改後直接把答對／答錯填回文章上下文中，不用上下來回對照
+    body_chunks = []
+    for i, seg in enumerate(parts):
+        if i % 2 == 0:
+            body_chunks.append(esc(seg))
+        else:
+            k = i // 2
+            if not graded:
+                body_chunks.append(f"<b>（{k + 1}）＿＿＿＿</b>")
+            elif right[k]:
+                lbl = f"{saved_picks[k]} " if kind == "文意選填" else ""
+                body_chunks.append(f"<span class='ex-ok'>（{k + 1}）{esc(lbl + answers[k])} ✓</span>")
+            else:
+                ans_prefix = ""
+                if kind == "文意選填":
+                    ans_idx = next((j for j, w in enumerate(bank) if norm_answer(w) == norm_answer(answers[k])), None)
+                    if ans_idx is not None:
+                        ans_prefix = f"{LETTERS[ans_idx]} "
+                you_disp = (saved_picks[k] if kind == "文意選填" and saved_picks[k] != "（選擇）" else given[k]) or "未作答"
+                body_chunks.append(
+                    f"<span class='ex-bad'>（{k + 1}）<s>{esc(you_disp)}</s> → <b>{esc(ans_prefix + answers[k])}</b></span>"
+                )
+    body = "".join(body_chunks)
     with st.container(border=True):
         st.markdown(f"<div class='fc-passage'>{body.replace(chr(10), '<br>')}</div>",
                     unsafe_allow_html=True)
@@ -1337,19 +1510,13 @@ def expert_mode():
 
     if sub:
         st.session_state["ex_submitted"] = {"sig": run_sig, "picks": picks}
+        st.rerun()
 
-    res = st.session_state.get("ex_submitted")
-    if res and res.get("sig") == run_sig:
-        saved_picks = res["picks"]
+    if graded:
         chosen = [x_ for x_ in saved_picks if x_ != "（選擇）"]
-        if kind == "文意選填":
-            if len(chosen) != len(set(chosen)):
-                st.warning("有字母被重複使用了，再檢查一下。")
-            given = [bank[LETTERS.index(pk)] if pk in LETTERS and LETTERS.index(pk) < len(bank) else "" for pk in saved_picks]
-        else:
-            given = [pk if pk != "（選擇）" else "" for pk in saved_picks]
-        right = [norm_answer(g) == norm_answer(a) for g, a in zip(given, answers)]
-        st.success(f"答對 {sum(right)} / {len(answers)} 格")
+        if kind == "文意選填" and len(chosen) != len(set(chosen)):
+            st.warning("有字母被重複使用了，再檢查一下。")
+        st.success(f"答對 {sum(right)} / {len(answers)} 格（對錯已直接標示在上方文章中）")
         for i, (ok, g, a) in enumerate(zip(right, given, answers)):
             if not ok:
                 if kind == "文意選填":
@@ -1598,7 +1765,7 @@ elif main_menu == "背誦單字":
         with col_o1:
             order_mode = st.radio("出題順序：", ["不熟的優先", "隨機", "依編號順序"], horizontal=True, key="flash_order")
         with col_o2:
-            hide_answer = st.checkbox("先隱藏答案（自己想完再點「顯示答案」）", key="flash_hide")
+            hide_answer = st.checkbox("先隱藏答案（自己想完再點「翻開筆記」）", key="flash_hide")
 
         df_filtered_flash = scoped(df_vocab, sel_sem_flash, sel_unit_flash)
 
@@ -1610,39 +1777,57 @@ elif main_menu == "背誦單字":
             if st.session_state.get("flash_sig") != sig:
                 st.session_state.flash_sig = sig
                 st.session_state.flash_queue = build_flash_queue(df_filtered_flash, order_mode)
+                st.session_state.flash_base_count = len(st.session_state.flash_queue)
                 st.session_state.flashcard_index = 0
                 st.session_state.flash_revealed = False
 
             queue = st.session_state.flash_queue
             total_count = len(queue)
+            base_count = st.session_state.get("flash_base_count", total_count)
             st.session_state.flashcard_index = st.session_state.flashcard_index % total_count
-            row = queue[st.session_state.flashcard_index]
+            cur_idx = st.session_state.flashcard_index
+            row = queue[cur_idx]
             stage = row["_stage"]
             show_answer = (not hide_answer) or st.session_state.get("flash_revealed", False)
             if show_answer and not row.get("_long"):
                 with st.spinner("載入例句與搭配詞…"):
-                    ensure_flash_long(queue, st.session_state.flashcard_index)
-            mastered = sum(1 for r in queue if r["_stage"] >= 4)
+                    ensure_flash_long(queue, cur_idx)
+            # 進度條依不重複單字計算，不受重背卡插隊影響
+            unique_stages = {str(r["id"]): r["_stage"] for r in queue}
+            mastered = sum(1 for stg in unique_stages.values() if stg >= 4)
+            unique_total = max(1, len(unique_stages))
 
             def flash_move(step):
-                st.session_state.flashcard_index = (st.session_state.flashcard_index + step) % total_count
+                st.session_state.flashcard_index = (st.session_state.flashcard_index + step) % len(queue)
                 st.session_state.flash_revealed = False
 
             def flash_mark(new_stage):
                 queue_srs_stage(row, new_stage)
+                # 同步佇列裡同 id 的重背卡熟練度
+                rid_str = str(row["id"])
+                for r in queue:
+                    if str(r["id"]) == rid_str:
+                        r["_stage"] = new_stage
+                # 「放回重背」：把這張卡插入 4 張後面再考一次（避免連續重複或無止境增長）
+                if new_stage == 0 and len(queue) > 1 and len(queue) < base_count * 2:
+                    upcoming_ids = {str(r["id"]) for r in queue[cur_idx + 1: cur_idx + 6]}
+                    if rid_str not in upcoming_ids:
+                        insert_pos = min(cur_idx + 4, len(queue))
+                        queue.insert(insert_pos, {**row, "_retry": True})
                 if (len(st.session_state.get("srs_pending", {})) >= SRS_FLUSH_EVERY
-                        or st.session_state.flashcard_index == total_count - 1):
+                        or cur_idx == len(queue) - 1):
                     flush_srs()
                 flash_move(1)
 
-            st.progress(mastered / total_count, text=f"已熟練（4 級以上）{mastered} / {total_count}")
+            st.progress(mastered / unique_total, text=f"已熟練（4 顆星以上）{mastered} / {unique_total}")
             with st.container(border=True):
                 pos_disp = str(row.get('part_of_speech', '')).strip().rstrip('.')
                 pos_html = f"<span class='fc-pos'>{esc(pos_disp)}.</span>" if pos_disp else ""
+                retry_html = "<span class='fc-retry'>重背</span>" if row.get("_retry") else ""
                 st.markdown(
                     f"<div class='fc-head'>"
                     f"  <div class='fc-meta'>"
-                    f"    <span>No.{st.session_state.flashcard_index + 1:02d} / {total_count:02d}</span>"
+                    f"    <span>No.{cur_idx + 1:02d} / {total_count:02d}{retry_html}</span>"
                     f"    <span class='fc-stars' title='熟練度 {stage}/5'>{stage_stars(stage)}</span>"
                     f"  </div>"
                     f"  <div class='fc-word-row'>"
@@ -1670,16 +1855,16 @@ elif main_menu == "背誦單字":
                         )
                     st.markdown(f"<div class='fc-ruled'>{''.join(lines_html)}</div>", unsafe_allow_html=True)
                 else:
-                    if st.button("翻開筆記（顯示答案）", type="primary", **W_BTN):
+                    if st.button("翻開筆記（顯示答案）", type="primary", key="btn_reveal", **W_BTN):
                         st.session_state.flash_revealed = True
                         st.rerun()
 
             with st.container(key="fc_actions"):
                 k1, k2 = st.columns(2)
-                if k1.button("↺ 放回重背（不記得）", key="btn_forget", **W_BTN):
+                if k1.button("↺ 放回重背", key="btn_forget", **W_BTN):
                     flash_mark(0)
                     st.rerun()
-                if k2.button("✓ 蓋章通過（記得）", key="btn_know", **W_BTN):
+                if k2.button("✓ 蓋章通過", key="btn_know", **W_BTN):
                     flash_mark(min(stage + 1, 5))
                     st.rerun()
                 n1, n2 = st.columns(2)
@@ -1689,7 +1874,7 @@ elif main_menu == "背誦單字":
                 if n2.button("下一張卡 ›", key="btn_next", **W_BTN):
                     flash_move(1)
                     st.rerun()
-            st.caption("「不記得」熟練度歸零；「記得」+1 顆星（最高 5）。出題順序選「不熟的優先」時，星數低的會先出現。")
+            st.caption("「放回重背」熟練度歸零並在 4 張後再出現；「蓋章通過」+1 顆星（最高 5）。電腦快捷鍵：空白鍵翻開、1 重背、2 通過、←/→ 換卡、R 發音。")
 
 # =====================================================================
 # 我是拼字王
@@ -1722,13 +1907,22 @@ elif main_menu == "我是拼字王":
             st.session_state.is_finished = False
             st.session_state.last_feedback = None
             if not df_game_queue_source.empty:
-                defs_by_word = {}
-                for w, p, d in zip(df_filtered_game['word'], df_filtered_game['part_of_speech'], df_filtered_game['definition']):
+                local_srs = st.session_state.get("srs_local", {})
+                defs_by_word, rows_by_word = {}, {}
+                for rid, w, p, d, stg, rn in zip(
+                    df_filtered_game['id'], df_filtered_game['word'], df_filtered_game['part_of_speech'],
+                    df_filtered_game['definition'], df_filtered_game['srs_stage'], df_filtered_game['_row']
+                ):
+                    wl = w.strip().lower()
                     if d.strip():
-                        defs_by_word.setdefault(w.strip().lower(), []).append(f"{p} {d}".strip())
+                        defs_by_word.setdefault(wl, []).append(f"{p} {d}".strip())
+                    cur_stg = parse_stage(local_srs.get((current_sheet_name, str(rid)), stg))
+                    rows_by_word.setdefault(wl, []).append({"id": rid, "word": w, "_row": rn, "_stage": cur_stg})
                 items = df_game_queue_source[['id', 'word', 'definition', '_row']].sample(frac=1).to_dict('records')
                 for it in items:
-                    it['definition'] = "；".join(defs_by_word.get(it['word'].strip().lower(), []))
+                    wl = it['word'].strip().lower()
+                    it['definition'] = "；".join(defs_by_word.get(wl, []))
+                    it['_all_rows'] = rows_by_word.get(wl, [{"id": it['id'], "word": it['word'], "_row": it['_row'], "_stage": 0}])
                 if is_advanced:
                     longs, lerr = fetch_long_text(active_worksheet, {str(it['id']): (it['word'], int(it['_row'])) for it in items})
                     if lerr:
@@ -1751,7 +1945,7 @@ elif main_menu == "我是拼字王":
                 st.session_state.is_finished = True
 
             if st.session_state.get("is_finished", False):
-                # 測驗結束時立刻把這輪拼錯歸零的熟練度寫回雲端，避免關閉分頁而遺失
+                # 測驗結束時立刻把這輪熟練度變動寫回雲端，避免關閉分頁而遺失
                 if st.session_state.get("srs_pending"):
                     if not flush_srs():
                         st.warning("熟練度同步失敗（網路或 Google 限速），資料還留在本機，之後會自動重試。")
@@ -1812,6 +2006,8 @@ elif main_menu == "我是拼字王":
                             st.success(fb["msg"])
                         else:
                             st.error(fb["msg"])
+                            if fb.get("diff_html"):
+                                st.markdown(fb["diff_html"], unsafe_allow_html=True)
                         if st.button("下一題 ›", type="primary", **W_BTN):
                             st.session_state.last_feedback = None
                             st.session_state.game_index += 1
@@ -1834,13 +2030,24 @@ elif main_menu == "我是拼字王":
                                 submitted = st.form_submit_button("送出", type="primary", **W_FORM)
 
                             if submitted:
+                                matched_rows = current_item.get("_all_rows", [current_item])
                                 if norm_answer(user_ans) == norm_answer(target_word):
-                                    st.session_state.last_feedback = {"type": "success", "msg": f"答對了！就是 `{target_word}`"}
+                                    # 拼對 → 同單字所有詞性熟練度 +1（最高 5）
+                                    for r in matched_rows:
+                                        queue_srs_stage(r, min(r.get("_stage", 0) + 1, 5))
+                                    st.session_state["srs_ver"] = st.session_state.get("srs_ver", 0) + 1
+                                    st.session_state.last_feedback = {"type": "success", "msg": f"答對了！就是 `{target_word}`（熟練度 +1 ★）"}
                                 else:
                                     st.session_state.wrong_answers.append(current_item)
-                                    queue_srs_stage(current_item, 0)
+                                    # 拼錯 → 同單字所有詞性熟練度歸零
+                                    for r in matched_rows:
+                                        queue_srs_stage(r, 0)
                                     st.session_state["srs_ver"] = st.session_state.get("srs_ver", 0) + 1
-                                    st.session_state.last_feedback = {"type": "error", "msg": f"答錯囉！正確答案是：`{target_word}`"}
+                                    st.session_state.last_feedback = {
+                                        "type": "error",
+                                        "msg": f"答錯囉！正確答案是：`{target_word}`",
+                                        "diff_html": spelling_diff_html(user_ans, target_word),
+                                    }
                                 st.rerun()
 
 elif main_menu == "文章管理":
