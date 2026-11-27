@@ -1,11 +1,13 @@
 import base64
 import difflib
+import hashlib
 import hmac
 import html
 import inspect
 import json
 import random
 import re
+import secrets
 import zlib
 
 import gspread
@@ -367,11 +369,12 @@ SEM_ORDER = [
     "旅館篇", "旅遊篇", "交通篇", "公司篇", "醫療篇",
 ]
 
-# 雲端個人進度分頁設定：每位暱稱獨立一列，互不覆蓋、跨手機／電腦自動同步
+# 雲端個人進度分頁設定：每位暱稱獨立一列，互不覆蓋、跨手機／電腦自動同步（A:E 進度與熟練度，F 欄存 4 碼 PIN 雜湊）
 USER_SHEET_NAME = "使用者進度"
-USER_HEADERS = ["nickname", "progress_json"] + [f"srs_{lv}" for lv in LEVELS]
+USER_HEADERS = ["nickname", "progress_json"] + [f"srs_{lv}" for lv in LEVELS] + ["pin_hash"]
 NICK_LS_KEY = "vocab_app_nick_v1"
-NICK_BOOT_KEY = "vocab_app_nick_boot_v1"
+TOKEN_LS_KEY = "vocab_app_tok_v2"
+TOKEN_BOOT_KEY = "vocab_app_tok_boot_v2"
 AUTO_SYNC_EVERY = 3
 
 # ---------------------------------------------------------------------
@@ -528,48 +531,152 @@ def parse_stage(v):
         return 0
 
 
+PIN_RE = re.compile(r"^\d{4}$")
+
+
+def hash_pin(pin):
+    """將 4 碼數字 PIN 轉為加鹽 PBKDF2-SHA256 雜湊（雲端試算表絕不存明碼）。"""
+    salt = secrets.token_hex(8)
+    dig = hashlib.pbkdf2_hmac("sha256", str(pin).encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+    return f"{salt}${dig}"
+
+
+def verify_pin(pin, stored_hash):
+    if not stored_hash or "$" not in str(stored_hash):
+        return False
+    salt, expected = str(stored_hash).split("$", 1)
+    dig = hashlib.pbkdf2_hmac("sha256", str(pin).encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+    return hmac.compare_digest(dig, expected)
+
+
+def _device_secret():
+    base = str(st.secrets.get("sheet_url", "")) + "|" + str(st.secrets.get("admin_password", ""))
+    return hashlib.sha256(base.encode("utf-8")).digest()
+
+
+def make_device_token(nickname, pin_hash):
+    """簽章本機記住我憑證：換 PIN、重設 PIN 或刪帳號後自動失效，且絕不洩漏在網址列。"""
+    nb = base64.urlsafe_b64encode(nickname.encode("utf-8")).decode("ascii").rstrip("=")
+    sig = hmac.new(_device_secret(), f"{nickname.lower()}|{pin_hash}".encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+    return f"{nb}.{sig}"
+
+
+def parse_device_token(tok):
+    try:
+        nb, sig = str(tok or "").strip().split(".", 1)
+        pad = "=" * (-len(nb) % 4)
+        nick = base64.urlsafe_b64decode((nb + pad).encode("ascii")).decode("utf-8")
+        return nick, sig
+    except Exception:
+        return None, None
+
+
+def verify_device_token(tok, canon_nick, pin_hash):
+    if not tok or not canon_nick or not pin_hash:
+        return False
+    nick, sig = parse_device_token(tok)
+    if not nick or nick.lower() != canon_nick.lower():
+        return False
+    expected = hmac.new(_device_secret(), f"{canon_nick.lower()}|{pin_hash}".encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+    return hmac.compare_digest(sig, expected)
+
+
 def _ensure_user_sheet(ws):
     vals = ws.get_all_values()
     if not vals:
         ws.update(values=[USER_HEADERS], range_name="A1", value_input_option="RAW")
         return [USER_HEADERS]
+    # 舊版 5 欄（A:E）自動無痛升級補上 F 欄 pin_hash
+    if len(vals[0]) < len(USER_HEADERS):
+        ws.update(values=[["pin_hash"]], range_name="F1", value_input_option="RAW")
+        vals[0] = list(vals[0]) + [""] * (len(USER_HEADERS) - len(vals[0]) - 1) + ["pin_hash"]
     return vals
 
 
-def list_existing_nicknames(ws):
-    vals = _ensure_user_sheet(ws)
-    seen, out = set(), []
-    for r in vals[1:]:
-        if r and r[0].strip():
-            nm = r[0].strip()
-            if nm.lower() not in seen:
-                seen.add(nm.lower())
-                out.append(nm)
-    return out
+def _parse_user_row(r):
+    canon = r[0].strip()
+    prog = _unpack_json(r[1] if len(r) > 1 else "")
+    srs = {}
+    for i, lv in enumerate(LEVELS):
+        raw_map = _unpack_json(r[2 + i] if len(r) > 2 + i else "")
+        srs[lv] = {str(k): parse_stage(v) for k, v in raw_map.items() if parse_stage(v) > 0}
+    pin_hash = r[2 + len(LEVELS)].strip() if len(r) > 2 + len(LEVELS) else ""
+    return canon, prog, srs, pin_hash
 
 
-def load_user_profile(ws, nickname):
-    """載入該暱稱的雲端進度與各級別熟練度（英文不分大小寫）；新暱稱自動建立一列。
-    回傳 (正式暱稱, prog_dict, srs_by_level, 是否為既有暱稱)。"""
-    nick = nickname.strip()
-    nick_low = nick.lower()
-    vals = _ensure_user_sheet(ws)
-    for r in vals[1:]:
+def _find_user_row(vals, nickname):
+    nick_low = str(nickname or "").strip().lower()
+    for idx, r in enumerate(vals[1:], start=2):
         if r and r[0].strip().lower() == nick_low:
-            canon = r[0].strip()
-            prog = _unpack_json(r[1] if len(r) > 1 else "")
-            srs = {}
-            for i, lv in enumerate(LEVELS):
-                raw_map = _unpack_json(r[2 + i] if len(r) > 2 + i else "")
-                srs[lv] = {str(k): parse_stage(v) for k, v in raw_map.items() if parse_stage(v) > 0}
-            return canon, prog, srs, True
-    empty_row = [nick, "{}"] + ["{}"] * len(LEVELS)
+            return idx, r
+    return None, None
+
+
+def login_user_with_pin(ws, nickname, pin):
+    """以「暱稱＋4 碼 PIN」驗證登入。
+    回傳 (ok, code, payload)：code 為 ok / bound / not_found / wrong_pin / bad_input。"""
+    clean_nick = re.sub(r"\s+", " ", str(nickname or "").strip())
+    pin_s = str(pin or "").strip()
+    if not clean_nick or clean_nick == ADMIN_SENTINEL or len(clean_nick) > 20 or not PIN_RE.fullmatch(pin_s):
+        return False, "bad_input", None
+    vals = _ensure_user_sheet(ws)
+    rn, r = _find_user_row(vals, clean_nick)
+    if not rn:
+        return False, "not_found", None
+    canon, prog, srs, pin_hash = _parse_user_row(r)
+    if not pin_hash:
+        # 舊帳號或剛被老師重設 PIN：直接綁定本次輸入的 4 碼 PIN
+        new_hash = hash_pin(pin_s)
+        ws.update(values=[[new_hash]], range_name=f"F{rn}", value_input_option="RAW")
+        return True, "bound", (canon, prog, srs, new_hash)
+    if not verify_pin(pin_s, pin_hash):
+        return False, "wrong_pin", None
+    return True, "ok", (canon, prog, srs, pin_hash)
+
+
+def register_user_with_pin(ws, nickname, pin):
+    """首次建立「暱稱＋4 碼 PIN」帳號；若撞名回傳 exists，絕不覆蓋他人進度。"""
+    clean_nick = re.sub(r"\s+", " ", str(nickname or "").strip())
+    pin_s = str(pin or "").strip()
+    if not clean_nick or clean_nick == ADMIN_SENTINEL or len(clean_nick) > 20 or not PIN_RE.fullmatch(pin_s):
+        return False, "bad_input", None
+    vals = _ensure_user_sheet(ws)
+    rn, _ = _find_user_row(vals, clean_nick)
+    if rn:
+        return False, "exists", None
+    ph = hash_pin(pin_s)
+    empty_row = [clean_nick, "{}"] + ["{}"] * len(LEVELS) + [ph]
     ws.append_rows([empty_row], value_input_option="RAW")
-    return nick, {}, {lv: {} for lv in LEVELS}, False
+    return True, "created", (clean_nick, {}, {lv: {} for lv in LEVELS}, ph)
+
+
+def login_user_with_token(ws, tok):
+    """以本機記住我憑證自動登入；若帳號被刪、改名或 PIN 被重設／修改會自動失效。"""
+    nick, _ = parse_device_token(tok)
+    if not nick or nick == ADMIN_SENTINEL:
+        return None
+    vals = _ensure_user_sheet(ws)
+    rn, r = _find_user_row(vals, nick)
+    if not rn:
+        return None
+    canon, prog, srs, pin_hash = _parse_user_row(r)
+    if not verify_device_token(tok, canon, pin_hash):
+        return None
+    return canon, prog, srs, pin_hash
+
+
+def update_user_pin_hash(ws, nickname, new_pin_hash):
+    """更新或清除（傳空字串）某位使用者的 F 欄 PIN 雜湊。"""
+    vals = _ensure_user_sheet(ws)
+    rn, _ = _find_user_row(vals, nickname)
+    if not rn:
+        return False, f"找不到暱稱「{nickname}」。"
+    ws.update(values=[[str(new_pin_hash or "")]], range_name=f"F{rn}", value_input_option="RAW")
+    return True, ""
 
 
 def save_user_profile(ws, nickname, prog_dict, srs_by_level):
-    """把該暱稱的進度與 3 個級別熟練度一次寫回他自己的那一列（先核對暱稱列號，絕不誤寫別人）。"""
+    """把該暱稱的進度與 3 個級別熟練度一次寫回他自己的那一列（只動 A:E，不覆蓋 F 欄 PIN）。"""
     nick = str(nickname or "").strip()
     if not nick:
         return True, ""
@@ -587,7 +694,7 @@ def save_user_profile(ws, nickname, prog_dict, srs_by_level):
         if rn:
             ws.update(values=[row_vals], range_name=f"A{rn}:E{rn}", value_input_option="RAW")
         else:
-            ws.append_rows([row_vals], value_input_option="RAW")
+            ws.append_rows([row_vals + [st.session_state.get("_user_pin_hash", "")]], value_input_option="RAW")
         st.session_state["_user_dirty"] = False
         st.session_state["_user_dirty_n"] = 0
         return True, ""
@@ -657,6 +764,7 @@ def _clear_session_learning_state():
         "_pending_flash_restore", "_pending_game_restore",
         "menu_sel", "level_sel", "_last_menu_sel", "_last_level_sel",
         "flash_order", "flash_hide", "game_mode_sel", "ex_nonce",
+        "_user_pin_hash", "_user_remember",
     ):
         st.session_state.pop(_k, None)
     for _lv in LEVELS:
@@ -665,30 +773,30 @@ def _clear_session_learning_state():
             st.session_state.pop(f"{_pf}{_lv}", None)
 
 
-def activate_user(ws, nickname, show_welcome=True):
-    canon, prog, srs, existed = load_user_profile(ws, nickname)
+def activate_user_session(canon, prog, srs, pin_hash, remember=False, welcome_msg=None):
     _clear_session_learning_state()
     st.session_state["current_user"] = canon
     st.session_state["_prog_store"] = prog
     st.session_state["_user_srs"] = srs
+    st.session_state["_user_pin_hash"] = pin_hash
+    st.session_state["_user_remember"] = bool(remember)
     st.session_state["_user_dirty"] = False
     st.session_state["_user_dirty_n"] = 0
     st.session_state["_last_prog_snap"] = _pack_json(prog)
-    st.session_state["_save_nick_ls"] = canon
+    if remember and pin_hash:
+        st.session_state["_save_tok_ls"] = make_device_token(canon, pin_hash)
+    else:
+        st.session_state["_clear_tok_ls"] = True
     if prog.get("m") in ADMIN_MENUS:
         st.session_state["menu_sel"] = prog["m"]
         st.session_state["_last_menu_sel"] = prog["m"]
     if prog.get("l") in LEVELS:
         st.session_state["level_sel"] = prog["l"]
         st.session_state["_last_level_sel"] = prog["l"]
-    _set_qp("u", canon)
-    if show_welcome:
-        if existed and prog:
-            st.session_state["_flash"] = f"歡迎回來，{canon}！已自動接續你上次的學習進度。"
-        elif existed:
-            st.session_state["_flash"] = f"歡迎回來，{canon}！"
-        else:
-            st.session_state["_flash"] = f"已建立新暱稱「{canon}」，學習進度與熟練度都會獨立儲存！"
+    _set_qp("u", "")
+    _set_qp("_rt", "")
+    if welcome_msg:
+        st.session_state["_flash"] = welcome_msg
 
 
 def get_user_stage(level, word, pos=""):
@@ -722,6 +830,7 @@ def enter_admin_direct():
     st.session_state["menu_sel"] = "字彙管理"
     st.session_state["_last_menu_sel"] = "字彙管理"
     _set_qp("u", "")
+    _set_qp("_rt", "")
     st.session_state["_flash"] = "已進入維護者模式（不會計入學生名單）。"
 
 
@@ -766,38 +875,49 @@ except Exception as e:
     st.stop()
 
 # ---------------------------------------------------------------------
-# 暱稱登入閘道：網址帶 ?u=暱稱 直接登入；乾淨網址先看本機 localStorage 自動帶入
+# 暱稱 ＋ 4 碼 PIN 登入閘道（絕不顯示公開暱稱清單，也不在網址列保留帳號）
 # ---------------------------------------------------------------------
 if not st.session_state.get("current_user"):
-    qp_nick = _get_qp("u").strip()
-    if qp_nick and qp_nick != ADMIN_SENTINEL and len(qp_nick) <= 20:
-        with st.spinner(f"載入「{qp_nick}」的學習進度…"):
-            try:
-                activate_user(user_ws, qp_nick, show_welcome=True)
-            except Exception as e:
-                st.error(f"讀取個人進度失敗：{e}")
-                st.stop()
-        st.rerun()
+    if _get_qp("u"):
+        _set_qp("u", "")
 
-    if st.session_state.pop("_clear_nick_ls", False):
+    qp_rt = _get_qp("_rt").strip()
+    if qp_rt:
+        _set_qp("_rt", "")
+        with st.spinner("驗證本機登入狀態…"):
+            try:
+                tok_res = login_user_with_token(user_ws, qp_rt)
+            except Exception:
+                tok_res = None
+        if tok_res:
+            canon, prog, srs, pin_hash = tok_res
+            msg = f"歡迎回來，{canon}！已自動接續你上次的學習進度。" if prog else f"歡迎回來，{canon}！"
+            activate_user_session(canon, prog, srs, pin_hash, remember=True, welcome_msg=msg)
+            st.rerun()
+        else:
+            st.session_state["_clear_tok_ls"] = True
+
+    if st.session_state.pop("_clear_tok_ls", False):
         components.html(f"""<script>
         try {{
+          window.parent.localStorage.removeItem({json.dumps(TOKEN_LS_KEY)});
           window.parent.localStorage.removeItem({json.dumps(NICK_LS_KEY)});
-          window.parent.sessionStorage.removeItem({json.dumps(NICK_BOOT_KEY)});
+          window.parent.sessionStorage.removeItem({json.dumps(TOKEN_BOOT_KEY)});
         }} catch (e) {{}}
         </script>""", height=0)
-    elif not st.session_state.get("_nick_boot_checked"):
-        st.session_state["_nick_boot_checked"] = True
+    elif not st.session_state.get("_tok_boot_checked"):
+        st.session_state["_tok_boot_checked"] = True
         components.html(f"""<script>
         (function () {{
           try {{
             var p = window.parent;
-            var saved = p.localStorage.getItem({json.dumps(NICK_LS_KEY)});
-            if (saved && saved.trim() && p.sessionStorage.getItem({json.dumps(NICK_BOOT_KEY)}) !== "1") {{
+            p.localStorage.removeItem({json.dumps(NICK_LS_KEY)});
+            var saved = p.localStorage.getItem({json.dumps(TOKEN_LS_KEY)});
+            if (saved && saved.trim() && p.sessionStorage.getItem({json.dumps(TOKEN_BOOT_KEY)}) !== "1") {{
               var u = new URL(p.location.href);
-              if (!u.searchParams.get("u")) {{
-                p.sessionStorage.setItem({json.dumps(NICK_BOOT_KEY)}, "1");
-                u.searchParams.set("u", saved.trim());
+              if (!u.searchParams.get("_rt")) {{
+                p.sessionStorage.setItem({json.dumps(TOKEN_BOOT_KEY)}, "1");
+                u.searchParams.set("_rt", saved.trim());
                 p.location.replace(u.toString());
               }}
             }}
@@ -810,50 +930,85 @@ if not st.session_state.get("current_user"):
         st.markdown(
             "<div class='fc-head'>"
             "  <div class='fc-meta'><span>USER LOGIN</span><span>專屬雲端進度</span></div>"
-            "  <div class='fc-word' style='font-size:clamp(24px,6vw,30px)'>請輸入暱稱開始學習</div>"
+            "  <div class='fc-word' style='font-size:clamp(24px,6vw,30px)'>輸入暱稱與 4 碼 PIN</div>"
             "</div>",
             unsafe_allow_html=True
         )
-        st.caption("每位使用者的背誦位置、拼字測驗與 0～5 顆星熟練度都會獨立存在雲端。換手機或電腦時，輸入「同一個暱稱」就能接續進度。")
+        st.caption("每位使用者的背誦位置、拼字測驗與 0～5 顆星熟練度都會獨立存在雲端，並由 4 碼數字 PIN 保護，避免誤登他人帳號。")
 
-        with st.form("nick_login_form"):
-            nick_input = st.text_input("你的暱稱", placeholder="例如：小明、Amy（最多 20 字）", max_chars=20)
-            go = st.form_submit_button("進入學習", type="primary", **W_FORM)
-        if go:
-            clean_nick = re.sub(r"\s+", " ", (nick_input or "").strip())
-            if not clean_nick or clean_nick == ADMIN_SENTINEL:
-                st.warning("請先輸入暱稱。")
-            else:
-                with st.spinner(f"載入「{clean_nick}」的學習進度…"):
-                    try:
-                        activate_user(user_ws, clean_nick, show_welcome=True)
-                    except Exception as e:
-                        st.error(f"登入失敗：{e}")
-                        st.stop()
-                st.rerun()
+        tab_login, tab_reg = st.tabs(["🔑 登入（已有暱稱）", "✨ 首次建立暱稱"])
 
-        try:
-            existing_nicks = [nm for nm in list_existing_nicknames(user_ws) if nm != ADMIN_SENTINEL]
-        except Exception:
-            existing_nicks = []
-
-        if existing_nicks:
-            st.markdown("---")
-            st.caption("或直接點選已建立的暱稱：")
-            if len(existing_nicks) <= 12:
-                cols = st.columns(min(4, len(existing_nicks)))
-                for i, nm in enumerate(existing_nicks):
-                    if cols[i % len(cols)].button(f"👤 {nm}", key=f"quick_nick_{i}", **W_BTN):
-                        with st.spinner(f"載入「{nm}」的學習進度…"):
-                            activate_user(user_ws, nm, show_welcome=True)
+        with tab_login:
+            with st.form("nick_login_form"):
+                nick_in = st.text_input("你的暱稱", placeholder="例如：小明、Amy", max_chars=20)
+                pin_in = st.text_input("4 碼數字 PIN", type="password", max_chars=4, placeholder="請輸入 4 位數字")
+                rem_in = st.checkbox("在此裝置記住我（共用電腦／平板請勿勾選）", value=False)
+                go_login = st.form_submit_button("登入學習", type="primary", **W_FORM)
+            if go_login:
+                clean_nick = re.sub(r"\s+", " ", (nick_in or "").strip())
+                pin_s = (pin_in or "").strip()
+                if not clean_nick or clean_nick == ADMIN_SENTINEL:
+                    st.warning("請先輸入暱稱。")
+                elif not PIN_RE.fullmatch(pin_s):
+                    st.warning("PIN 請輸入剛好 4 位數字（0～9）。")
+                else:
+                    with st.spinner(f"驗證「{clean_nick}」的登入資訊…"):
+                        try:
+                            ok, code, payload = login_user_with_pin(user_ws, clean_nick, pin_s)
+                        except Exception as e:
+                            st.error(f"登入失敗：{e}")
+                            st.stop()
+                    if ok:
+                        canon, prog, srs, pin_hash = payload
+                        if code == "bound":
+                            msg = f"已為「{canon}」綁定新的 4 碼 PIN，歡迎回來！"
+                        elif prog:
+                            msg = f"歡迎回來，{canon}！已自動接續你上次的學習進度。"
+                        else:
+                            msg = f"歡迎回來，{canon}！"
+                        activate_user_session(canon, prog, srs, pin_hash, remember=rem_in, welcome_msg=msg)
                         st.rerun()
-            else:
-                c_sel, c_go = st.columns([3, 1])
-                picked_nick = c_sel.selectbox("選擇暱稱", existing_nicks, label_visibility="collapsed")
-                if c_go.button("登入", type="primary", **W_BTN):
-                    with st.spinner(f"載入「{picked_nick}」的學習進度…"):
-                        activate_user(user_ws, picked_nick, show_welcome=True)
-                    st.rerun()
+                    elif code == "not_found":
+                        st.warning(f"找不到暱稱「{clean_nick}」。如果是第一次使用，請切到右邊「✨ 首次建立暱稱」分頁建立帳號！")
+                    elif code == "wrong_pin":
+                        st.error("4 碼 PIN 不正確。若與他人撞名請換暱稱建立；若忘記 PIN 可請老師到「學生管理」幫忙重設。")
+                    else:
+                        st.warning("請確認暱稱與 4 碼數字 PIN 格式正確。")
+
+        with tab_reg:
+            with st.form("nick_register_form"):
+                reg_nick = st.text_input("設定你的暱稱", placeholder="例如：小明05、Amy（建議加座號避免撞名）", max_chars=20)
+                reg_pin1 = st.text_input("設定 4 碼數字 PIN", type="password", max_chars=4, placeholder="4 位數字，例如生日 0512")
+                reg_pin2 = st.text_input("再次確認 4 碼 PIN", type="password", max_chars=4, placeholder="再輸入一次相同的 4 位數字")
+                rem_reg = st.checkbox("在此裝置記住我（共用電腦／平板請勿勾選）", value=False, key="rem_reg_chk")
+                go_reg = st.form_submit_button("建立並開始學習", type="primary", **W_FORM)
+            if go_reg:
+                clean_nick = re.sub(r"\s+", " ", (reg_nick or "").strip())
+                p1, p2 = (reg_pin1 or "").strip(), (reg_pin2 or "").strip()
+                if not clean_nick or clean_nick == ADMIN_SENTINEL:
+                    st.warning("請先輸入暱稱。")
+                elif not PIN_RE.fullmatch(p1):
+                    st.warning("PIN 請設定剛好 4 位數字（0～9）。")
+                elif p1 != p2:
+                    st.warning("兩次輸入的 4 碼 PIN 不一致，請重新確認。")
+                else:
+                    with st.spinner(f"建立「{clean_nick}」的專屬雲端進度…"):
+                        try:
+                            ok, code, payload = register_user_with_pin(user_ws, clean_nick, p1)
+                        except Exception as e:
+                            st.error(f"建立失敗：{e}")
+                            st.stop()
+                    if ok:
+                        canon, prog, srs, pin_hash = payload
+                        activate_user_session(
+                            canon, prog, srs, pin_hash, remember=rem_reg,
+                            welcome_msg=f"已建立新帳號「{canon}」，進度與熟練度都會獨立儲存！（跨裝置請輸入相同暱稱與 4 碼 PIN）",
+                        )
+                        st.rerun()
+                    elif code == "exists":
+                        st.error(f"暱稱「{clean_nick}」已經有人使用囉！如果是你本人，請切回左邊「🔑 登入」；如果是撞名，請換一個暱稱（例如加上班級或座號）。")
+                    else:
+                        st.warning("請確認暱稱與 4 碼數字 PIN 格式正確。")
 
     # 維護者入口直接放在登入頁下方，不用先建假學生暱稱就能進後台
     with st.expander("🔧 維護者登入（管理單字庫／文章／學生）"):
@@ -875,13 +1030,22 @@ if not st.session_state.get("current_user"):
 
     st.stop()
 
-# 登入成功後把暱稱記進本機 localStorage（只寫一次；維護者直登不寫入本機暱稱）
-if st.session_state.get("_save_nick_ls"):
-    _nick_to_save = st.session_state.pop("_save_nick_ls")
+# 登入成功後依「記住我」狀態更新本機憑證（維護者直登不寫入本機）
+if st.session_state.get("_save_tok_ls"):
+    _tok_to_save = st.session_state.pop("_save_tok_ls")
     components.html(f"""<script>
     try {{
-      window.parent.localStorage.setItem({json.dumps(NICK_LS_KEY)}, {json.dumps(_nick_to_save)});
-      window.parent.sessionStorage.removeItem({json.dumps(NICK_BOOT_KEY)});
+      window.parent.localStorage.setItem({json.dumps(TOKEN_LS_KEY)}, {json.dumps(_tok_to_save)});
+      window.parent.localStorage.removeItem({json.dumps(NICK_LS_KEY)});
+      window.parent.sessionStorage.removeItem({json.dumps(TOKEN_BOOT_KEY)});
+    }} catch (e) {{}}
+    </script>""", height=0)
+elif st.session_state.pop("_clear_tok_ls", False):
+    components.html(f"""<script>
+    try {{
+      window.parent.localStorage.removeItem({json.dumps(TOKEN_LS_KEY)});
+      window.parent.localStorage.removeItem({json.dumps(NICK_LS_KEY)});
+      window.parent.sessionStorage.removeItem({json.dumps(TOKEN_BOOT_KEY)});
     }} catch (e) {{}}
     </script>""", height=0)
 
@@ -892,7 +1056,7 @@ is_admin = is_admin_only or (not ADMIN_PASSWORD) or bool(st.session_state.get("_
 MENUS = ADMIN_MENUS if is_admin else STUDENT_MENUS
 
 # ---------------------------------------------------------------------
-# 頂部標題 ＋ 使用者狀態列（切換暱稱／手動同步／維護者徽章）
+# 頂部標題 ＋ 使用者狀態列（登出切換／手動同步／維護者徽章）
 # ---------------------------------------------------------------------
 st.title("📚 我愛背單字")
 
@@ -926,12 +1090,13 @@ with st.container(key="user_bar"):
             else:
                 st.session_state["_warn"] = "同步失敗（網路或 Google 限速），請稍後再試。"
             st.rerun()
-        if ub3.button("切換暱稱", key="btn_switch_user", **W_BTN):
+        if ub3.button("登出 / 切換", key="btn_switch_user", **W_BTN):
             flush_user_profile(force=False)
             _clear_session_learning_state()
             st.session_state.pop("current_user", None)
-            st.session_state["_clear_nick_ls"] = True
+            st.session_state["_clear_tok_ls"] = True
             _set_qp("u", "")
+            _set_qp("_rt", "")
             st.rerun()
 
 
@@ -1593,7 +1758,8 @@ def student_manager():
             continue
         nm = r[0].strip()
         prog = _unpack_json(r[1] if len(r) > 1 else "")
-        row_rec = {"nickname": nm, "last_pos": _format_last_pos(prog)}
+        has_pin = bool(r[2 + len(LEVELS)].strip()) if len(r) > 2 + len(LEVELS) else False
+        row_rec = {"nickname": nm, "pin_state": "🔒 已設定" if has_pin else "🔓 待設定", "last_pos": _format_last_pos(prog)}
         total_m = 0
         for i, lv in enumerate(LEVELS):
             smap = _unpack_json(r[2 + i] if len(r) > 2 + i else "")
@@ -1616,6 +1782,7 @@ def student_manager():
         tbl = pd.DataFrame({
             "delete": [False] * len(records),
             "nickname": [x["nickname"] for x in records],
+            "pin_state": [x["pin_state"] for x in records],
             "國中部": [x["國中部"] for x in records],
             "高中部": [x["高中部"] for x in records],
             "TOEIC": [x["TOEIC"] for x in records],
@@ -1624,10 +1791,11 @@ def student_manager():
         ctr = st.session_state.get("udel_ctr", 0)
         ed = st.data_editor(
             tbl, key=f"udel_{ctr}_{len(records)}", num_rows="fixed", hide_index=True,
-            disabled=["nickname", "國中部", "高中部", "TOEIC", "last_pos"], **W_EDIT,
+            disabled=["nickname", "pin_state", "國中部", "高中部", "TOEIC", "last_pos"], **W_EDIT,
             column_config={
                 "delete": st.column_config.CheckboxColumn("刪除", width="small"),
                 "nickname": st.column_config.TextColumn("暱稱", width="small"),
+                "pin_state": st.column_config.TextColumn("PIN 狀態", width="small"),
                 "國中部": st.column_config.TextColumn("國中部（熟/背）", width="small"),
                 "高中部": st.column_config.TextColumn("高中部（熟/背）", width="small"),
                 "TOEIC": st.column_config.TextColumn("TOEIC（熟/背）", width="small"),
@@ -1646,15 +1814,32 @@ def student_manager():
             if any(nm.lower() == current_user.lower() for nm in picked):
                 _clear_session_learning_state()
                 st.session_state.pop("current_user", None)
-                st.session_state["_clear_nick_ls"] = True
+                st.session_state["_clear_tok_ls"] = True
                 _set_qp("u", "")
+                _set_qp("_rt", "")
             st.session_state["_flash"] = f"已刪除 {len(picked)} 位暱稱紀錄"
             st.rerun()
         elif not picked:
             st.caption("勾選最左邊「刪除」欄可清理測試帳號或打錯字的暱稱（不影響單字庫）。")
 
+    all_nicks = [x["nickname"] for x in records]
+
+    with st.expander("🔑 幫學生重設 PIN（忘記密碼時用，完整保留原進度）"):
+        st.caption("清除後，學生下次到登入頁輸入「原暱稱 ＋ 任意新的 4 位數字」就會自動綁定新 PIN，既有進度與熟練度完全不受影響。")
+        pin_target = st.selectbox("選擇要重設 PIN 的學生", all_nicks, key="reset_pin_target")
+        if st.button("清除該學生的 4 碼 PIN", type="primary", **W_BTN, key="reset_pin_btn"):
+            with st.spinner("重設 PIN 中…"):
+                ok, err = update_user_pin_hash(user_ws, pin_target, "")
+            if not ok:
+                st.warning(err)
+            else:
+                if pin_target.lower() == current_user.lower():
+                    st.session_state["_user_pin_hash"] = ""
+                    st.session_state["_clear_tok_ls"] = True
+                st.session_state["_flash"] = f"已清除「{pin_target}」的 PIN！請他下次直接輸入原暱稱與新的 4 位數字登入即可。"
+                st.rerun()
+
     with st.expander("✏️ 幫學生改名（完整保留原進度與熟練度）"):
-        all_nicks = [x["nickname"] for x in records]
         rc1, rc2 = st.columns(2)
         old_nm = rc1.selectbox("要改名的暱稱", all_nicks, key="rename_old")
         new_nm = rc2.text_input("改成新暱稱", placeholder="輸入正確暱稱（最多 20 字）", max_chars=20, key="rename_new")
@@ -1666,13 +1851,14 @@ def student_manager():
             else:
                 if old_nm.lower() == current_user.lower():
                     st.session_state["current_user"] = res
-                    st.session_state["_save_nick_ls"] = res
-                    _set_qp("u", res)
+                    _ph = st.session_state.get("_user_pin_hash", "")
+                    if st.session_state.get("_user_remember") and _ph:
+                        st.session_state["_save_tok_ls"] = make_device_token(res, _ph)
                 st.session_state["_flash"] = f"已將「{old_nm}」改名為「{res}」，原進度與熟練度皆已保留！"
                 st.rerun()
 
     export_df = pd.DataFrame([
-        {"暱稱": x["nickname"], "國中部(熟練/已背)": x["國中部"], "高中部(熟練/已背)": x["高中部"],
+        {"暱稱": x["nickname"], "PIN狀態": x["pin_state"], "國中部(熟練/已背)": x["國中部"], "高中部(熟練/已背)": x["高中部"],
          "TOEIC(熟練/已背)": x["TOEIC"], "最後學習位置": x["last_pos"]}
         for x in records
     ])
@@ -2751,7 +2937,36 @@ if _cur_snap != st.session_state.get("_last_prog_snap"):
 # 頁尾：個人進度管理 ＋ 維護者解鎖／退出
 # ---------------------------------------------------------------------
 if not is_admin_only:
-    with st.expander("⚙️ 進階設定（個人重設／維護者登入）"):
+    with st.expander("⚙️ 進階設定（改 PIN／重設進度／維護者登入）"):
+        st.markdown(f"**🔒 修改「{current_user}」的 4 碼 PIN**")
+        with st.form("change_pin_form"):
+            _cp_old = st.text_input("目前的 4 碼 PIN", type="password", max_chars=4, placeholder="輸入原本的 4 位數字")
+            _cp_n1 = st.text_input("新的 4 碼 PIN", type="password", max_chars=4, placeholder="輸入新的 4 位數字")
+            _cp_n2 = st.text_input("再次確認新 PIN", type="password", max_chars=4, placeholder="再輸入一次新的 4 位數字")
+            _cp_go = st.form_submit_button("更新 PIN", **W_FORM)
+        if _cp_go:
+            _cur_ph = st.session_state.get("_user_pin_hash", "")
+            _o, _n1, _n2 = (_cp_old or "").strip(), (_cp_n1 or "").strip(), (_cp_n2 or "").strip()
+            if _cur_ph and not verify_pin(_o, _cur_ph):
+                st.error("目前的 4 碼 PIN 不正確。")
+            elif not PIN_RE.fullmatch(_n1):
+                st.warning("新 PIN 請輸入剛好 4 位數字（0～9）。")
+            elif _n1 != _n2:
+                st.warning("兩次輸入的新 PIN 不一致。")
+            else:
+                new_ph = hash_pin(_n1)
+                with st.spinner("更新 PIN 中…"):
+                    ok_p, err_p = update_user_pin_hash(user_ws, current_user, new_ph)
+                if not ok_p:
+                    st.error(f"更新 PIN 失敗：{err_p}")
+                else:
+                    st.session_state["_user_pin_hash"] = new_ph
+                    if st.session_state.get("_user_remember"):
+                        st.session_state["_save_tok_ls"] = make_device_token(current_user, new_ph)
+                    st.session_state["_flash"] = "已更新你的 4 碼 PIN！（其他裝置的自動登入已同步失效）"
+                    st.rerun()
+
+        st.markdown("---")
         st.markdown(f"**重設「{current_user}」的個人進度**")
         reset_stars = st.checkbox("連同 0～5 顆星熟練度也一起歸零（預設只重設背誦／測驗位置）", value=False)
         if st.button("重設我的進度", key="btn_reset_prog", **W_BTN):
