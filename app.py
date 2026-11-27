@@ -111,12 +111,18 @@ h3 { font-size:18px !important; line-height:1.4 !important; }
 [data-testid="stExpander"], div[data-testid="stForm"], div[data-testid="stAlert"] {
   border-radius:var(--r) !important; border-color:var(--line) !important; }
 
-/* ---------- 使用者狀態列 ---------- */
+/* ---------- 使用者與維護者狀態標籤 ---------- */
 .user-pill {
   display:inline-flex; align-items:center; gap:6px;
   padding:4px 11px; border-radius:3px;
   border:1.5px dashed var(--acc); background:var(--acc-soft);
   font-size:13px; font-weight:700; letter-spacing:.03em;
+}
+.admin-pill {
+  display:inline-flex; align-items:center; gap:4px; margin-left:6px;
+  padding:3px 8px; border-radius:3px;
+  border:1px solid var(--ok); background:var(--ok-soft); color:var(--ok);
+  font-size:12px; font-weight:700;
 }
 .user-dot { width:7px; height:7px; border-radius:50%; background:var(--ok); display:inline-block; }
 .user-dot.dirty { background:var(--bad); }
@@ -158,11 +164,13 @@ h3 { font-size:18px !important; line-height:1.4 !important; }
 .st-key-btn_forget button:hover { background:var(--bad-soft) !important; }
 
 .st-key-btn_prev button, .st-key-btn_next button,
-.st-key-btn_sync_now button, .st-key-btn_switch_user button, .st-key-btn_reset_prog button {
+.st-key-btn_sync_now button, .st-key-btn_switch_user button,
+.st-key-btn_reset_prog button, .st-key-btn_admin_logout button {
   background:transparent !important; border:1px dashed var(--line) !important; opacity:.86; font-size:13px; min-height:34px; }
 .st-key-btn_prev button, .st-key-btn_next button { border-color:transparent !important; }
 .st-key-btn_prev button:hover, .st-key-btn_next button:hover,
-.st-key-btn_sync_now button:hover, .st-key-btn_switch_user button:hover, .st-key-btn_reset_prog button:hover {
+.st-key-btn_sync_now button:hover, .st-key-btn_switch_user button:hover,
+.st-key-btn_reset_prog button:hover, .st-key-btn_admin_logout button:hover {
   border-color:var(--acc) !important; background:var(--acc-soft) !important; color:var(--acc) !important; opacity:1; }
 
 /* 手機維持並排 */
@@ -333,7 +341,8 @@ div[data-baseweb="input"]:focus-within, div[data-baseweb="textarea"]:focus-withi
 # ---------------------------------------------------------------------
 # 常數設定
 # ---------------------------------------------------------------------
-MENUS = ["背誦單字", "我是拼字王", "新增單字", "字彙管理", "文章管理"]
+STUDENT_MENUS = ["背誦單字", "我是拼字王"]
+ADMIN_MENUS = ["背誦單字", "我是拼字王", "新增單字", "字彙管理", "文章管理", "學生管理"]
 LEVELS = ["國中部", "高中部", "TOEIC"]
 SHORT_LABEL = {"我是拼字王": "拼字王"}
 FLASH_ORDERS = ["不熟的優先", "隨機", "依編號順序"]
@@ -363,7 +372,7 @@ USER_SHEET_NAME = "使用者進度"
 USER_HEADERS = ["nickname", "progress_json"] + [f"srs_{lv}" for lv in LEVELS]
 NICK_LS_KEY = "vocab_app_nick_v1"
 NICK_BOOT_KEY = "vocab_app_nick_boot_v1"
-AUTO_SYNC_EVERY = 3   # 背誦每 3 張／拼字每 5 題或切頁、結束時自動寫入雲端
+AUTO_SYNC_EVERY = 3
 
 # ---------------------------------------------------------------------
 # 輕量發音 ＋ 背誦單字鍵盤快捷鍵（只在瀏覽器安裝一次，不重複綁定）
@@ -459,9 +468,8 @@ def get_active_worksheet(_client, sheet_url, sheet_name):
 
 # ---------------------------------------------------------------------
 # 個人進度與熟練度（以「暱稱」存在 Google 試算表「使用者進度」分頁）
-#   - 每個級別的熟練度以「單字|詞性」為鍵存成精簡 JSON（若超過 45,000 字自動 zlib 壓縮）
-#   - 刪除單字、編號重排也不會讓任何學生的熟練度錯位
-#   - 瀏覽器 localStorage 只記「這台裝置上次登入的暱稱」，隔天開網址直接自動登入接續進度
+#   - 英文暱稱比對不分大小寫（例如 Amy 與 amy 會自動視為同一人，避免重複建帳）
+#   - 每個級別的熟練度以「單字|詞性」為鍵存成精簡 JSON（超過 45,000 字自動 zlib 壓縮）
 # ---------------------------------------------------------------------
 def _get_qp(name):
     try:
@@ -532,28 +540,32 @@ def list_existing_nicknames(ws):
     vals = _ensure_user_sheet(ws)
     seen, out = set(), []
     for r in vals[1:]:
-        if r and r[0].strip() and r[0].strip() not in seen:
-            seen.add(r[0].strip())
-            out.append(r[0].strip())
+        if r and r[0].strip():
+            nm = r[0].strip()
+            if nm.lower() not in seen:
+                seen.add(nm.lower())
+                out.append(nm)
     return out
 
 
 def load_user_profile(ws, nickname):
-    """載入該暱稱的雲端進度與各級別熟練度；如果是新暱稱會自動建立一列。"""
+    """載入該暱稱的雲端進度與各級別熟練度（英文不分大小寫）；新暱稱自動建立一列。
+    回傳 (正式暱稱, prog_dict, srs_by_level, 是否為既有暱稱)。"""
     nick = nickname.strip()
+    nick_low = nick.lower()
     vals = _ensure_user_sheet(ws)
     for r in vals[1:]:
-        if r and r[0].strip() == nick:
+        if r and r[0].strip().lower() == nick_low:
+            canon = r[0].strip()
             prog = _unpack_json(r[1] if len(r) > 1 else "")
             srs = {}
             for i, lv in enumerate(LEVELS):
                 raw_map = _unpack_json(r[2 + i] if len(r) > 2 + i else "")
                 srs[lv] = {str(k): parse_stage(v) for k, v in raw_map.items() if parse_stage(v) > 0}
-            return prog, srs, True
-    # 新暱稱：直接新增一列
+            return canon, prog, srs, True
     empty_row = [nick, "{}"] + ["{}"] * len(LEVELS)
     ws.append_rows([empty_row], value_input_option="RAW")
-    return {}, {lv: {} for lv in LEVELS}, False
+    return nick, {}, {lv: {} for lv in LEVELS}, False
 
 
 def save_user_profile(ws, nickname, prog_dict, srs_by_level):
@@ -566,7 +578,7 @@ def save_user_profile(ws, nickname, prog_dict, srs_by_level):
         if not col_a:
             ws.update(values=[USER_HEADERS], range_name="A1", value_input_option="RAW")
             col_a = [USER_HEADERS[0]]
-        rn = next((i + 1 for i, v in enumerate(col_a) if i > 0 and str(v).strip() == nick), None)
+        rn = next((i + 1 for i, v in enumerate(col_a) if i > 0 and str(v).strip().lower() == nick.lower()), None)
         cleaned_srs = {
             lv: {k: int(v) for k, v in (srs_by_level.get(lv) or {}).items() if int(v) > 0}
             for lv in LEVELS
@@ -581,6 +593,59 @@ def save_user_profile(ws, nickname, prog_dict, srs_by_level):
         return True, ""
     except Exception as e:
         return False, str(e)
+
+
+def delete_user_nicknames(ws, nicknames):
+    """維護者用：依暱稱刪除使用者進度列（由下往上刪除連續列）。"""
+    targets = {str(n).strip().lower() for n in nicknames}
+    col_a = ws.col_values(1)
+    rows = sorted({i + 1 for i, v in enumerate(col_a) if i > 0 and str(v).strip().lower() in targets}, reverse=True)
+    groups = []
+    for rn in rows:
+        if groups and groups[-1][0] - rn == 1:
+            groups[-1][0] = rn
+        else:
+            groups.append([rn, rn])
+    for a, b in groups:
+        ws.delete_rows(a, b)
+    return len(rows)
+
+
+def rename_user_nickname(ws, old_nick, new_nick):
+    """維護者用：幫學生改名（完整保留原進度與熟練度）。回傳 (成功與否, 訊息)。"""
+    new_clean = re.sub(r"\s+", " ", str(new_nick or "").strip())
+    if not new_clean or len(new_clean) > 20:
+        return False, "新暱稱不可空白，且不可超過 20 字。"
+    col_a = ws.col_values(1)
+    old_rn = next((i + 1 for i, v in enumerate(col_a) if i > 0 and str(v).strip().lower() == old_nick.strip().lower()), None)
+    if not old_rn:
+        return False, f"找不到暱稱「{old_nick}」。"
+    clash = any(i + 1 != old_rn and i > 0 and str(v).strip().lower() == new_clean.lower() for i, v in enumerate(col_a))
+    if clash:
+        return False, f"暱稱「{new_clean}」已經存在，請換一個名稱。"
+    ws.update(values=[[new_clean]], range_name=f"A{old_rn}", value_input_option="RAW")
+    return True, new_clean
+
+
+def _format_last_pos(prog):
+    """把 progress_json 轉成老師一眼看懂的中文摘要。"""
+    if not isinstance(prog, dict) or not prog:
+        return "尚未開始"
+    m = prog.get("m", "")
+    lv = prog.get("l", "")
+    if m == "背誦單字" and isinstance(prog.get("f"), dict):
+        f = prog["f"]
+        scope = f.get("s", ALL_SEM) + (f" > {f['u']}" if f.get("s") != ALL_SEM and f.get("u") not in ("", ALL_UNIT) else "")
+        return f"{f.get('lv', lv)} · {scope}（背誦第 {int(f.get('i', 0)) + 1} 張）"
+    if m == "我是拼字王" and isinstance(prog.get("g"), dict):
+        g = prog["g"]
+        if g.get("m") == 2 and isinstance(prog.get("e"), dict):
+            e = prog["e"]
+            return f"{e.get('lv', lv)} · 專家模式（{e.get('t', '全部')}）"
+        scope = g.get("s", ALL_SEM) + (f" > {g['u']}" if g.get("s") != ALL_SEM and g.get("u") not in ("", ALL_UNIT) else "")
+        state_lbl = "已完賽" if g.get("fin") else f"第 {int(g.get('i', 0)) + 1} 題"
+        return f"{g.get('lv', lv)} · {scope}（拼字王 {state_lbl}）"
+    return f"{lv} · {m}".strip(" ·") or "尚未開始"
 
 
 def _clear_session_learning_state():
@@ -601,30 +666,29 @@ def _clear_session_learning_state():
 
 
 def activate_user(ws, nickname, show_welcome=True):
-    nick = nickname.strip()
-    prog, srs, existed = load_user_profile(ws, nick)
+    canon, prog, srs, existed = load_user_profile(ws, nickname)
     _clear_session_learning_state()
-    st.session_state["current_user"] = nick
+    st.session_state["current_user"] = canon
     st.session_state["_prog_store"] = prog
     st.session_state["_user_srs"] = srs
     st.session_state["_user_dirty"] = False
     st.session_state["_user_dirty_n"] = 0
     st.session_state["_last_prog_snap"] = _pack_json(prog)
-    st.session_state["_save_nick_ls"] = nick
-    if prog.get("m") in MENUS:
+    st.session_state["_save_nick_ls"] = canon
+    if prog.get("m") in ADMIN_MENUS:
         st.session_state["menu_sel"] = prog["m"]
         st.session_state["_last_menu_sel"] = prog["m"]
     if prog.get("l") in LEVELS:
         st.session_state["level_sel"] = prog["l"]
         st.session_state["_last_level_sel"] = prog["l"]
-    _set_qp("u", nick)
+    _set_qp("u", canon)
     if show_welcome:
         if existed and prog:
-            st.session_state["_flash"] = f"歡迎回來，{nick}！已自動接續你上次的學習進度。"
+            st.session_state["_flash"] = f"歡迎回來，{canon}！已自動接續你上次的學習進度。"
         elif existed:
-            st.session_state["_flash"] = f"歡迎回來，{nick}！"
+            st.session_state["_flash"] = f"歡迎回來，{canon}！"
         else:
-            st.session_state["_flash"] = f"已建立新暱稱「{nick}」，學習進度與熟練度都會獨立儲存！"
+            st.session_state["_flash"] = f"已建立新暱稱「{canon}」，學習進度與熟練度都會獨立儲存！"
 
 
 def get_user_stage(level, word, pos=""):
@@ -646,7 +710,6 @@ def set_user_stage(level, row, new_stage):
 
 
 def flush_user_profile(force=False):
-    """將目前使用者的進度與熟練度寫入雲端「使用者進度」分頁。"""
     nick = st.session_state.get("current_user")
     if not nick:
         return True
@@ -661,9 +724,13 @@ def flush_user_profile(force=False):
 
 
 # ---------------------------------------------------------------------
-# 密碼保護（選用）：在 secrets 加一行  app_password = "你的密碼"  就會啟用
+# 密碼保護（選用）
+#   app_password   = "全站進入密碼"（選用；所有學生都要輸）
+#   admin_password = "維護者密碼"  （建議設定；設定後學生只看得到「背誦單字」與「拼字王」）
 # ---------------------------------------------------------------------
 APP_PASSWORD = str(st.secrets.get("app_password", ""))
+ADMIN_PASSWORD = str(st.secrets.get("admin_password", ""))
+
 if APP_PASSWORD and not st.session_state.get("_authed"):
     st.title("🔒 我愛背單字")
     pw = st.text_input("請輸入密碼：", type="password")
@@ -696,7 +763,6 @@ if not st.session_state.get("current_user"):
                 st.stop()
         st.rerun()
 
-    # 若剛點了「切換暱稱」，清掉瀏覽器記住的舊暱稱，不要立刻自動跳回
     if st.session_state.pop("_clear_nick_ls", False):
         components.html(f"""<script>
         try {{
@@ -732,7 +798,7 @@ if not st.session_state.get("current_user"):
             "</div>",
             unsafe_allow_html=True
         )
-        st.caption("每位使用者的背誦位置、拼字測驗與 0～5 顆星熟練度都會獨立存在雲端，換手機或電腦輸入同一個暱稱就能接續進度。")
+        st.caption("每位使用者的背誦位置、拼字測驗與 0～5 顆星熟練度都會獨立存在雲端。換手機或電腦時，輸入「同一個暱稱」就能接續進度。")
 
         with st.form("nick_login_form"):
             nick_input = st.text_input("你的暱稱", placeholder="例如：小明、Amy（最多 20 字）", max_chars=20)
@@ -757,7 +823,7 @@ if not st.session_state.get("current_user"):
 
         if existing_nicks:
             st.markdown("---")
-            st.caption("或直接選擇已建立的暱稱：")
+            st.caption("或直接點選已建立的暱稱：")
             if len(existing_nicks) <= 12:
                 cols = st.columns(min(4, len(existing_nicks)))
                 for i, nm in enumerate(existing_nicks):
@@ -786,9 +852,11 @@ if st.session_state.get("_save_nick_ls"):
     </script>""", height=0)
 
 current_user = st.session_state["current_user"]
+is_admin = (not ADMIN_PASSWORD) or bool(st.session_state.get("_is_admin"))
+MENUS = ADMIN_MENUS if is_admin else STUDENT_MENUS
 
 # ---------------------------------------------------------------------
-# 頂部標題 ＋ 使用者狀態列（切換暱稱／手動同步）
+# 頂部標題 ＋ 使用者狀態列（切換暱稱／手動同步／維護者徽章）
 # ---------------------------------------------------------------------
 st.title("📚 我愛背單字")
 
@@ -797,8 +865,9 @@ with st.container(key="user_bar"):
     _dirty = bool(st.session_state.get("_user_dirty"))
     _dot_cls = "user-dot dirty" if _dirty else "user-dot"
     _sync_tip = "尚有未同步進度" if _dirty else "雲端已同步"
+    _admin_tag = "<span class='admin-pill'>🔧 維護者</span>" if (ADMIN_PASSWORD and is_admin) else ""
     ub1.markdown(
-        f"<span class='user-pill' title='{_sync_tip}'><span class='{_dot_cls}'></span>👤 {esc(current_user)}</span>",
+        f"<span class='user-pill' title='{_sync_tip}'><span class='{_dot_cls}'></span>👤 {esc(current_user)}</span>{_admin_tag}",
         unsafe_allow_html=True,
     )
     if ub2.button("💾 同步進度", key="btn_sync_now", **W_BTN, help="立刻將目前的背誦位置與熟練度寫入雲端"):
@@ -823,10 +892,14 @@ def top_choice(label, options, key):
     fmt = lambda v: SHORT_LABEL.get(v, v)
     if hasattr(st, "segmented_control"):
         if key in st.session_state and st.session_state[key] not in options:
-            st.session_state[key] = st.session_state.get(f"_last_{key}", options[0])
+            fallback = st.session_state.get(f"_last_{key}", options[0])
+            st.session_state[key] = fallback if fallback in options else options[0]
         v = st.segmented_control(label, options, default=options[0], key=key, label_visibility="collapsed",
                                  format_func=fmt, **_wide(st.segmented_control))
-        return v if v in options else st.session_state.get(f"_last_{key}", options[0])
+        if v in options:
+            return v
+        fallback = st.session_state.get(f"_last_{key}", options[0])
+        return fallback if fallback in options else options[0]
     _clamp_state(key, options)
     return st.radio(label, options, horizontal=True, key=key, label_visibility="collapsed", format_func=fmt)
 
@@ -837,7 +910,6 @@ main_menu = top_choice("功能", MENUS, "menu_sel")
 selected_level = top_choice("級別", LEVELS, "level_sel")
 st.session_state["_last_menu_sel"], st.session_state["_last_level_sel"] = main_menu, selected_level
 
-# 切換功能頁或級別時，若有尚未寫入雲端的個人進度就自動同步一次
 if ((prev_menu and prev_menu != main_menu) or (prev_level and prev_level != selected_level)) and st.session_state.get("_user_dirty"):
     if not flush_user_profile(force=True):
         st.session_state["_warn"] = "進度同步失敗（網路或 Google 限速），資料仍暫存在本機，稍後會自動重試。"
@@ -996,7 +1068,7 @@ unique_words = df_vocab.attrs.get("unique_words", 0)
 if main_menu in ("新增單字", "字彙管理"):
     st.metric(label=f"{selected_level}　雲端單字量", value=f"{unique_words} 個單字／{len(df_vocab)} 筆",
               help="「筆」= 資料列數；同一個單字有多個詞性、或出現在不同單元時，會算多筆。")
-else:
+elif main_menu != "學生管理":
     st.caption(f"{selected_level}　共 {unique_words} 個單字／{len(df_vocab)} 筆")
 
 
@@ -1455,6 +1527,116 @@ def render_batch_preview():
 
 
 # ---------------------------------------------------------------------
+# 維護者專屬：學生管理（進度總覽、刪減測試暱稱、幫學生改名、匯出報表）
+# ---------------------------------------------------------------------
+def student_manager():
+    if not ADMIN_PASSWORD:
+        st.info("💡 提示：目前尚未設定 `admin_password`，所有使用者都能看到管理頁籤。建議到 Streamlit Secrets 新增一行 `admin_password = \"你的管理密碼\"`，之後一般學生就只會看到「背誦單字」與「拼字王」。")
+
+    try:
+        vals = _ensure_user_sheet(user_ws)
+    except Exception as e:
+        st.error(f"讀取學生進度失敗：{e}")
+        return
+
+    records = []
+    for r in vals[1:]:
+        if not r or not r[0].strip():
+            continue
+        nm = r[0].strip()
+        prog = _unpack_json(r[1] if len(r) > 1 else "")
+        row_rec = {"nickname": nm, "last_pos": _format_last_pos(prog)}
+        total_m = 0
+        for i, lv in enumerate(LEVELS):
+            smap = _unpack_json(r[2 + i] if len(r) > 2 + i else "")
+            stages = [parse_stage(v) for v in smap.values() if parse_stage(v) > 0]
+            m_cnt = sum(1 for x in stages if x >= 4)
+            total_m += m_cnt
+            row_rec[lv] = f"{m_cnt} / {len(stages)}"
+        row_rec["total_mastered"] = total_m
+        records.append(row_rec)
+
+    c_m1, c_m2 = st.columns(2)
+    c_m1.metric("已建立暱稱人數", f"{len(records)} 人")
+    c_m2.metric("累計熟練字次（4★ 以上）", f"{sum(x['total_mastered'] for x in records)} 筆")
+
+    if not records:
+        st.info("目前還沒有任何學習者紀錄。")
+        return
+
+    with st.expander("📋 學生進度總覽（各級別顯示「已熟練 4★+ / 已背過 1★+」；勾選可刪除暱稱）", expanded=True):
+        tbl = pd.DataFrame({
+            "delete": [False] * len(records),
+            "nickname": [x["nickname"] for x in records],
+            "國中部": [x["國中部"] for x in records],
+            "高中部": [x["高中部"] for x in records],
+            "TOEIC": [x["TOEIC"] for x in records],
+            "last_pos": [x["last_pos"] for x in records],
+        })
+        ctr = st.session_state.get("udel_ctr", 0)
+        ed = st.data_editor(
+            tbl, key=f"udel_{ctr}_{len(records)}", num_rows="fixed", hide_index=True,
+            disabled=["nickname", "國中部", "高中部", "TOEIC", "last_pos"], **W_EDIT,
+            column_config={
+                "delete": st.column_config.CheckboxColumn("刪除", width="small"),
+                "nickname": st.column_config.TextColumn("暱稱", width="small"),
+                "國中部": st.column_config.TextColumn("國中部（熟/背）", width="small"),
+                "高中部": st.column_config.TextColumn("高中部（熟/背）", width="small"),
+                "TOEIC": st.column_config.TextColumn("TOEIC（熟/背）", width="small"),
+                "last_pos": st.column_config.TextColumn("最後學習位置", width="large"),
+            },
+        )
+        picked = [str(nm) for nm in ed.loc[ed["delete"].fillna(False).astype(bool), "nickname"]]
+        if picked and st.button(f"刪除勾選的 {len(picked)} 位暱稱", type="primary", **W_BTN, key="udel_btn"):
+            with st.spinner("刪除中…"):
+                try:
+                    delete_user_nicknames(user_ws, picked)
+                except Exception as e:
+                    st.error(f"刪除失敗：{e}")
+                    st.stop()
+            st.session_state["udel_ctr"] = ctr + 1
+            if any(nm.lower() == current_user.lower() for nm in picked):
+                _clear_session_learning_state()
+                st.session_state.pop("current_user", None)
+                st.session_state["_clear_nick_ls"] = True
+                _set_qp("u", "")
+            st.session_state["_flash"] = f"已刪除 {len(picked)} 位暱稱紀錄"
+            st.rerun()
+        elif not picked:
+            st.caption("勾選最左邊「刪除」欄可清理測試帳號或打錯字的暱稱（不影響單字庫）。")
+
+    with st.expander("✏️ 幫學生改名（完整保留原進度與熟練度）"):
+        all_nicks = [x["nickname"] for x in records]
+        rc1, rc2 = st.columns(2)
+        old_nm = rc1.selectbox("要改名的暱稱", all_nicks, key="rename_old")
+        new_nm = rc2.text_input("改成新暱稱", placeholder="輸入正確暱稱（最多 20 字）", max_chars=20, key="rename_new")
+        if st.button("確認改名", type="primary", **W_BTN, key="rename_btn"):
+            with st.spinner("更新中…"):
+                ok, res = rename_user_nickname(user_ws, old_nm, new_nm)
+            if not ok:
+                st.warning(res)
+            else:
+                if old_nm.lower() == current_user.lower():
+                    st.session_state["current_user"] = res
+                    st.session_state["_save_nick_ls"] = res
+                    _set_qp("u", res)
+                st.session_state["_flash"] = f"已將「{old_nm}」改名為「{res}」，原進度與熟練度皆已保留！"
+                st.rerun()
+
+    export_df = pd.DataFrame([
+        {"暱稱": x["nickname"], "國中部(熟練/已背)": x["國中部"], "高中部(熟練/已背)": x["高中部"],
+         "TOEIC(熟練/已背)": x["TOEIC"], "最後學習位置": x["last_pos"]}
+        for x in records
+    ])
+    st.download_button(
+        "📥 下載所有學生進度總表（CSV）",
+        data=export_df.to_csv(index=False).encode("utf-8-sig"),
+        file_name="student_progress_summary.csv",
+        mime="text/csv",
+    )
+
+
+# ---------------------------------------------------------------------
 # 專家模式：國中部／TOEIC = 克漏字；高中部 = 文意選填
 # ---------------------------------------------------------------------
 BLANK_RE = re.compile(r'\[\[(.+?)\]\]')
@@ -1697,7 +1879,7 @@ def expert_mode():
                ("（字庫 A、B、C… 一次列出，選字母作答）" if kind == "文意選填" else "（每格 4 選 1，含文法與時態）"))
 
     if not passages:
-        st.info("還沒有文章，請到上方「文章管理」新增一篇。")
+        st.info("還沒有文章，請請維護者到「文章管理」新增一篇。")
         return
 
     types = sorted(dict.fromkeys(q["title"] or "（無標題）" for q in passages),
@@ -1851,9 +2033,9 @@ def expert_mode():
 
 
 # =====================================================================
-# 新增單字
+# 新增單字（維護者權限）
 # =====================================================================
-if main_menu == "新增單字":
+if main_menu == "新增單字" and is_admin:
     if st.session_state.get("pending_batch"):
         render_batch_preview()
     else:
@@ -1891,9 +2073,9 @@ if main_menu == "新增單字":
                 st.warning("請先貼上單字清單")
 
 # =====================================================================
-# 字彙管理
+# 字彙管理（維護者權限）
 # =====================================================================
-elif main_menu == "字彙管理":
+elif main_menu == "字彙管理" and is_admin:
     if df_vocab.empty:
         st.info("目前雲端尚無單字，請到上方「新增單字」新增！")
     else:
@@ -2499,20 +2681,27 @@ elif main_menu == "我是拼字王":
 
                     _record_game_prog()
 
-elif main_menu == "文章管理":
+elif main_menu == "文章管理" and is_admin:
     article_manager()
+
+elif main_menu == "學生管理" and is_admin:
+    student_manager()
 
 # 記錄目前頁籤與級別，並偵測位置是否變動
 _ps = st.session_state.setdefault("_prog_store", {})
-_ps["m"] = main_menu
+if main_menu in STUDENT_MENUS:
+    _ps["m"] = main_menu
 _ps["l"] = selected_level
 _cur_snap = _pack_json(_ps)
 if _cur_snap != st.session_state.get("_last_prog_snap"):
     st.session_state["_last_prog_snap"] = _cur_snap
     st.session_state["_user_dirty"] = True
 
-# 頁尾：重設個人進度（不影響其他暱稱與雲端單字庫）
-with st.expander(f"⚙️ 管理「{current_user}」的個人進度"):
+# ---------------------------------------------------------------------
+# 頁尾：個人進度管理 ＋ 維護者解鎖／退出
+# ---------------------------------------------------------------------
+with st.expander("⚙️ 進階設定（個人重設／維護者登入）"):
+    st.markdown(f"**重設「{current_user}」的個人進度**")
     reset_stars = st.checkbox("連同 0～5 顆星熟練度也一起歸零（預設只重設背誦／測驗位置）", value=False)
     if st.button("重設我的進度", key="btn_reset_prog", **W_BTN):
         st.session_state["_prog_store"] = {}
@@ -2531,6 +2720,27 @@ with st.expander(f"⚙️ 管理「{current_user}」的個人進度"):
         if not ok:
             st.session_state["_warn"] = "雲端同步失敗，請稍後再按一次「💾 同步進度」。"
         st.rerun()
+
+    if ADMIN_PASSWORD:
+        st.markdown("---")
+        if is_admin:
+            st.success("目前為 🔧 維護者模式（已解鎖新增單字、字彙管理、文章管理、學生管理）。")
+            if st.button("退出維護者模式", key="btn_admin_logout", **W_BTN):
+                st.session_state["_is_admin"] = False
+                st.session_state["menu_sel"] = STUDENT_MENUS[0]
+                st.session_state["_last_menu_sel"] = STUDENT_MENUS[0]
+                st.rerun()
+        else:
+            with st.form("admin_unlock_form"):
+                apw = st.text_input("維護者密碼", type="password", placeholder="輸入 admin_password 解鎖管理功能")
+                unlock = st.form_submit_button("解鎖維護者功能", type="primary", **W_FORM)
+            if unlock:
+                if hmac.compare_digest(apw.encode(), ADMIN_PASSWORD.encode()):
+                    st.session_state["_is_admin"] = True
+                    st.session_state["_flash"] = "已進入維護者模式！"
+                    st.rerun()
+                else:
+                    st.error("維護者密碼錯誤")
 
 st.markdown("<p style='text-align:center; opacity:.5; font-size:12px; margin-top:.8rem;'>版權所有，切勿模仿</p>", unsafe_allow_html=True)
 
