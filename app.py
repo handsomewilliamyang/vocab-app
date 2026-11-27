@@ -363,7 +363,7 @@ def _cn_num(n):
     return ("" if tens == 1 else d[tens]) + "十" + d[ones]
 
 
-MAX_LESSONS = 35  # 6 學期 × 35 課 × 50 字 = 10,500 筆，足以容納高中 6000 字（含多詞性拆行約 8,067 筆）
+MAX_LESSONS = 50  # 預留充裕課數空間（目前高中部最高 34 課、TOEIC 最高 19 課）
 CN_NUMS = [_cn_num(i) for i in range(1, MAX_LESSONS + 1)]
 LESSONS = [f"第{c}課" for c in CN_NUMS]
 LESSON_NO = {name: i + 1 for i, name in enumerate(LESSONS)}
@@ -1090,7 +1090,7 @@ with st.container(key="user_bar"):
         _sync_tip = "尚有未同步進度" if _dirty else "雲端已同步"
         _admin_tag = "<span class='admin-pill'>🔧 維護者</span>" if (ADMIN_PASSWORD and is_admin) else ""
         ub1.markdown(
-            f"<span class='user-pill' title='{_sync_tip}'><span class='{_dot_cls}'></span>👤 {esc(current_user)}</span>{_admin_tag}",
+            f"<span class='user-pill' title='{_sync_tip}'><span class='{_dot_cls}'></span>👤 {html.escape(str(current_user))}</span>{_admin_tag}",
             unsafe_allow_html=True,
         )
         if ub2.button("💾 同步進度", key="btn_sync_now", **W_BTN, help="立刻將目前的背誦位置與熟練度寫入雲端"):
@@ -2014,7 +2014,7 @@ def article_prompt_text(level, words, n_blank, n_chars):
 要求：
 1. 每篇長度約 {n_chars} 字，內容自然、通順、像母語者寫的，{topic}
 2. 每篇共 {n_vocab + n_gram} 個空格，分成兩種：
-   (A) 單字題 {n_vocab} 個：從下方單字清單選字，寫成 [[單字]]，括號裡是它在文章中實際出現的樣子（含 -ed、-ing、複數等變化）。同一篇內每個單字只用一次；{n} 篇之間也盡量不要重複（清單單字不夠時才可以跨篇重複）。請挑適合該類型主題的單字，不要硬塞。
+   (A) 單字題 {n_vocab} 個：從下方單字清單選字，寫成 [[單字]]，括號裡是它在文章中實際出現的樣子（含 -ed、-ing、複數等變化）。同一篇內每個單字只用一次；{n} 篇之間也盡量不要重複（清單單字不夠時才可以跨篇重複）。請挑適合該類型主題的單字放進去，不要硬塞。
    (B) 文法／時態題 {n_gram} 個：考時態（過去式、現在完成式、未來式、進行式等）、主詞動詞一致、不定詞與動名詞、被動語態、比較級、連接詞、介系詞等，難度符合「{level}」。寫成 [[正確答案|錯誤選項1|錯誤選項2|錯誤選項3]]，共 4 個選項，第一個一定是正確答案。錯誤選項要是同一個字的其他變化或常見的混淆用法（例如 [[went|go|going|gone]]），而且依上下文只有正確答案成立。
 3. 兩種空格要平均穿插在全文，不要集中在某一段。
 4. 每個空格都要有足夠的上下文線索（時間副詞、主詞、前後文），讓答案是唯一合理的；空格不要放得太近。
