@@ -1,9 +1,11 @@
 import base64
+import csv
 import difflib
 import hashlib
 import hmac
 import html
 import inspect
+import io
 import json
 import random
 import re
@@ -353,7 +355,16 @@ GAME_MODES = ["標準模式 (中文提示 + 發音)", "進階挑戰模式 (聽�
 ALL_SEM = "全部單字"
 ALL_UNIT = "全部單元"
 
-CN_NUMS = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二", "十三", "十四", "十五"]
+def _cn_num(n):
+    d = ["", "一", "二", "三", "四", "五", "六", "七", "八", "九"]
+    if n < 10:
+        return d[n]
+    tens, ones = divmod(n, 10)
+    return ("" if tens == 1 else d[tens]) + "十" + d[ones]
+
+
+MAX_LESSONS = 35  # 6 學期 × 35 課 × 50 字 = 10,500 筆，足以容納高中 6000 字（含多詞性拆行約 8,067 筆）
+CN_NUMS = [_cn_num(i) for i in range(1, MAX_LESSONS + 1)]
 LESSONS = [f"第{c}課" for c in CN_NUMS]
 LESSON_NO = {name: i + 1 for i, name in enumerate(LESSONS)}
 
@@ -1296,6 +1307,35 @@ def parse_line(line):
             "collocations": colloc} if word else None
 
 
+def parse_csv_records(raw_csv, fallback_unit_tag=""):
+    """解析整批匯入 CSV（支援多學期／多課次 unit_tag；自動相容 BOM 與含逗號引號欄位）。"""
+    text = (raw_csv or "").lstrip("\ufeff").strip()
+    if not text:
+        return []
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames:
+        return []
+    recs = []
+    for row in reader:
+        norm = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
+        word = norm.get("word") or norm.get("單字") or ""
+        if not word:
+            continue
+        pos = norm.get("part_of_speech") or norm.get("pos") or norm.get("詞性") or ("phr." if " " in word else "n.")
+        ut = norm.get("unit_tag") or norm.get("單元") or norm.get("課次") or fallback_unit_tag
+        recs.append({
+            "word": word,
+            "phonetic": norm.get("phonetic", ""),
+            "part_of_speech": pos,
+            "definition": norm.get("definition") or norm.get("中文釋義") or "",
+            "advanced_sentence": norm.get("advanced_sentence") or norm.get("英文釋義") or "",
+            "basic_sentence": norm.get("basic_sentence") or norm.get("例句") or "",
+            "collocations": norm.get("collocations") or norm.get("搭配詞") or "",
+            "unit_tag": ut,
+        })
+    return recs
+
+
 def ai_prompt_text(level):
     return f"""請幫我整理英文單字，對象是台灣的「{level}」學生。我會在最後貼上單字清單，請每個單字輸出一行，格式固定為（用 | 分隔；不要加編號、不要加表格、不要加程式碼區塊、不要加任何說明文字）：
 單字 | 詞性 | 中文釋義 | 英文釋義 | 例句 | 搭配詞
@@ -1383,16 +1423,16 @@ def merge_records(df_current, records, unit_tag):
             df_current['part_of_speech'].astype(str).str.strip().str.lower(),
             df_current['unit_tag'].astype(str).str.strip(),
         ):
-            if u == unit_tag:
-                existing_idx.setdefault((w, p), idx)
+            existing_idx.setdefault((w, p, u), idx)
 
     new_by_key = {}
     for data in records:
         word = str(data.get('word', '')).strip()
         pos = str(data.get('part_of_speech', '')).strip()
+        rec_unit = str(data.get('unit_tag', '') or '').strip() or unit_tag
         if not word:
             continue
-        k = (word.lower(), pos.lower())
+        k = (word.lower(), pos.lower(), rec_unit)
 
         if k in existing_idx:
             idx = existing_idx[k]
@@ -1426,7 +1466,7 @@ def merge_records(df_current, records, unit_tag):
                 'advanced_sentence': data.get('advanced_sentence', ''),
                 'basic_sentence': data.get('basic_sentence', ''),
                 'collocations': data.get('collocations', ''),
-                'unit_tag': unit_tag,
+                'unit_tag': rec_unit,
                 'srs_stage': 0
             }
             next_id += 1
@@ -1450,11 +1490,15 @@ def result_text(stats):
 
 def clean_rows(df):
     rows = []
+    has_ut = "unit_tag" in df.columns
     for _, row in df.iterrows():
         rec = {}
         for c in EDIT_COLS:
             v = row.get(c)
             rec[c] = "" if pd.isna(v) else str(v).strip()
+        if has_ut:
+            uv = row.get("unit_tag")
+            rec["unit_tag"] = "" if pd.isna(uv) else str(uv).strip()
         if rec["word"]:
             rows.append(rec)
     return rows
@@ -1468,10 +1512,13 @@ def parse_lesson_number(unit_str):
     for name in sorted(LESSON_NO, key=len, reverse=True):
         if name in s:
             return LESSON_NO[name]
+    m = re.search(r"第\s*(\d+)\s*課", s)
+    if m:
+        return int(m.group(1))
     for k, v in (('上', 1), ('中', 2), ('下', 3)):
         if k in s:
             return v
-    return 99
+    return 999
 
 
 def sem_sort_key(sem):
@@ -1666,44 +1713,60 @@ def build_flash_queue(df, order_mode, seed=None):
 # ---------------------------------------------------------------------
 # 批次匯入：先預覽、確認後才寫入
 # ---------------------------------------------------------------------
-def start_batch_preview(records, unit_tag, raw_text):
+def start_batch_preview(records, unit_tag, raw_text, is_csv=False):
     existing = set(zip(
         df_vocab['word'].str.strip().str.lower(),
         df_vocab['part_of_speech'].str.strip().str.lower(),
-        df_vocab['unit_tag']
+        df_vocab['unit_tag'].astype(str).str.strip()
     ))
     rows = []
+    units_seen = set()
     for r in records:
-        key = (r["word"].strip().lower(), r["part_of_speech"].strip().lower(), unit_tag)
+        ru = (r.get("unit_tag") or "").strip() or unit_tag
+        units_seen.add(ru)
+        key = (r["word"].strip().lower(), r["part_of_speech"].strip().lower(), ru)
         status = "已存在（會更新）" if key in existing else "新增"
-        rows.append({"status": status, **{c: r.get(c, "") for c in EDIT_COLS}})
+        row_obj = {"status": status, **{c: r.get(c, "") for c in EDIT_COLS}}
+        if is_csv or len(units_seen) > 1 or ru != unit_tag:
+            row_obj["unit_tag"] = ru
+        rows.append(row_obj)
+    multi_unit = is_csv or len(units_seen) > 1 or any(u != unit_tag for u in units_seen)
+    if multi_unit:
+        for row_obj in rows:
+            row_obj.setdefault("unit_tag", unit_tag)
     st.session_state["preview_token"] = st.session_state.get("preview_token", 0) + 1
     st.session_state["pending_batch"] = {
         "rows": rows, "unit_tag": unit_tag, "sheet": current_sheet_name,
         "raw_text": raw_text, "token": st.session_state["preview_token"],
+        "multi_unit": multi_unit, "is_csv": is_csv, "unit_count": len(units_seen),
     }
     st.rerun()
 
 
 def render_batch_preview():
     pb = st.session_state["pending_batch"]
+    multi_unit = bool(pb.get("multi_unit"))
+    target_desc = (
+        f"`{pb['sheet']}`（跨 **{pb.get('unit_count', 1)}** 個單元／課次，依 CSV 的 `unit_tag` 自動分配）"
+        if multi_unit else f"`{pb['sheet']} ({pb['unit_tag']})`"
+    )
     st.subheader("🔍 請先檢查，確認後才會寫入雲端")
-    st.markdown(f"**目標：** `{pb['sheet']} ({pb['unit_tag']})`　共 **{len(pb['rows'])}** 筆")
-    st.caption("檢查重點：單字和中文有沒有切對位置？詞性對嗎？例句自然嗎？　"
-               "點兩下格子可以直接修改；不要的整列，選取最左邊的框後按 Delete 刪除。「狀態」只是初步判斷。")
+    st.markdown(f"**目標：** {target_desc}　共 **{len(pb['rows'])}** 筆")
 
     wrong_sheet = pb["sheet"] != current_sheet_name
     if wrong_sheet:
         st.warning(f"這批資料是要匯入「{pb['sheet']}」的，目前選的級別是「{current_sheet_name}」。請切回該級別再確認，或按取消。")
 
-    edited = st.data_editor(
-        pd.DataFrame(pb["rows"]).astype({c: "string" for c in EDIT_COLS}),
-        key=f"batch_preview_{pb['token']}",
-        num_rows="dynamic",
-        hide_index=True,
-        **W_EDIT,
-        disabled=["status"],
-        column_config={
+    large_batch = len(pb["rows"]) > 300
+    preview_cols = EDIT_COLS + (["unit_tag"] if multi_unit else [])
+    if large_batch:
+        st.caption("資料量超過 300 筆，為保持流暢先顯示前 100 筆預覽；確認後將一次寫入全部資料。")
+        st.dataframe(pd.DataFrame(pb["rows"][:100]), hide_index=True, **W_EDIT)
+        edited = None
+    else:
+        st.caption("檢查重點：單字和中文有沒有切對位置？詞性對嗎？例句自然嗎？　"
+                   "點兩下格子可以直接修改；不要的整列，選取最左邊的框後按 Delete 刪除。「狀態」只是初步判斷。")
+        col_cfg = {
             "status": st.column_config.TextColumn("狀態", width="small"),
             "word": st.column_config.TextColumn("單字", width="small", required=True),
             "part_of_speech": st.column_config.TextColumn("詞性", width="small"),
@@ -1711,16 +1774,26 @@ def render_batch_preview():
             "advanced_sentence": st.column_config.TextColumn("英文釋義", width="large"),
             "basic_sentence": st.column_config.TextColumn("例句", width="large"),
             "collocations": st.column_config.TextColumn("搭配詞", width="medium"),
-        },
-    )
+        }
+        if multi_unit:
+            col_cfg["unit_tag"] = st.column_config.TextColumn("單元／課次", width="medium")
+        edited = st.data_editor(
+            pd.DataFrame(pb["rows"]).astype({c: "string" for c in preview_cols}),
+            key=f"batch_preview_{pb['token']}",
+            num_rows="dynamic",
+            hide_index=True,
+            **W_EDIT,
+            disabled=["status"],
+            column_config=col_cfg,
+        )
 
     c1, c2 = st.columns(2)
     if c1.button("確認寫入雲端", type="primary", **W_BTN, disabled=wrong_sheet):
-        rows = clean_rows(edited)
+        rows = clean_rows(pd.DataFrame(pb["rows"])) if large_batch else clean_rows(edited)
         if not rows:
             st.warning("表格裡沒有可寫入的單字。")
         else:
-            with st.spinner("寫入雲端中…"):
+            with st.spinner(f"寫入 {len(rows)} 筆資料到雲端中…"):
                 drop_caches()
                 df_current = load_vocab_full(active_worksheet)
                 was_empty = df_current.empty
@@ -1731,10 +1804,14 @@ def render_batch_preview():
                 st.stop()
             st.session_state["_flash"] = f"匯入完成：{result_text(stats)}"
             st.session_state["clear_paste"] = True
+            st.session_state["clear_csv_paste"] = True
             st.session_state.pop("pending_batch", None)
             st.rerun()
     if c2.button("取消，不寫入", **W_BTN):
-        st.session_state["paste_restore"] = pb["raw_text"]
+        if pb.get("is_csv"):
+            st.session_state["csv_paste_restore"] = pb["raw_text"]
+        else:
+            st.session_state["paste_restore"] = pb["raw_text"]
         st.session_state.pop("pending_batch", None)
         st.rerun()
 
@@ -2281,30 +2358,67 @@ if main_menu == "新增單字" and is_admin:
         with _c2:
             unit = st.selectbox("課次：", LESSONS, format_func=unit_label_fn(df_vocab, semester))
         current_unit_tag = f"{semester} > {unit}"
-        st.caption(f"匯入目標：{selected_level}　{current_unit_tag}")
+        st.caption(f"預設匯入目標：{selected_level}　{current_unit_tag}（若 CSV 內含 `unit_tag` 欄，會自動依該欄分配學期與課次）")
 
         if st.session_state.pop("clear_paste", False):
             st.session_state["paste_box"] = ""
         if "paste_restore" in st.session_state:
             st.session_state["paste_box"] = st.session_state.pop("paste_restore")
+        if st.session_state.pop("clear_csv_paste", False):
+            st.session_state["csv_paste_box"] = ""
+        if "csv_paste_restore" in st.session_state:
+            st.session_state["csv_paste_box"] = st.session_state.pop("csv_paste_restore")
 
-        with st.expander("複製這段給 AI，再把結果貼到下面"):
-            st.caption("點程式碼框右上角的複製鈕 → 貼給任何 AI → 把單字清單貼在最後 → 把 AI 的回答整段貼回下面的框。")
-            st.code(ai_prompt_text(selected_level), language=None)
+        tab_pipe, tab_csv = st.tabs(["✏️ 貼上單字清單（單課）", "📂 CSV 整批匯入（多學期／多課次）"])
 
-        pasted_text = st.text_area(
-            "貼上完整單字清單", key="paste_box", height=160, label_visibility="collapsed",
-            placeholder="source | n. | 來源 | A place... | Sentence | Collocation\n只貼單字也可以：resilient"
-        )
-        valid_lines = [l for l in (pasted_text or "").split("\n") if l.strip()]
-        if valid_lines:
-            st.info(f"偵測到 {len(valid_lines)} 個項目，按「解析並預覽」檢查後再寫入。")
-        if st.button("解析並預覽", **W_BTN):
-            records = [r for r in map(parse_line, valid_lines) if r]
-            if records:
-                start_batch_preview(records, current_unit_tag, pasted_text)
-            else:
-                st.warning("請先貼上單字清單")
+        with tab_pipe:
+            with st.expander("複製這段給 AI，再把結果貼到下面"):
+                st.caption("點程式碼框右上角的複製鈕 → 貼給任何 AI → 把單字清單貼在最後 → 把 AI 的回答整段貼回下面的框。")
+                st.code(ai_prompt_text(selected_level), language=None)
+
+            pasted_text = st.text_area(
+                "貼上完整單字清單", key="paste_box", height=160, label_visibility="collapsed",
+                placeholder="source | n. | 來源 | A place... | Sentence | Collocation\n只貼單字也可以：resilient"
+            )
+            valid_lines = [l for l in (pasted_text or "").split("\n") if l.strip()]
+            if valid_lines:
+                st.info(f"偵測到 {len(valid_lines)} 個項目，按「解析並預覽」檢查後再寫入。")
+            if st.button("解析並預覽", **W_BTN):
+                records = [r for r in map(parse_line, valid_lines) if r]
+                if records:
+                    start_batch_preview(records, current_unit_tag, pasted_text)
+                else:
+                    st.warning("請先貼上單字清單")
+
+        with tab_csv:
+            st.caption("上傳 `.csv` 檔或直接把 CSV 內容貼在下方，一次就能把跨學期、跨課次的單字自動分配並合併寫入雲端。")
+            up_csv = st.file_uploader("上傳 CSV 檔案（UTF-8）", type=["csv"], key="csv_file_up")
+            csv_text_box = st.text_area(
+                "或直接貼上 CSV 內容", key="csv_paste_box", height=160,
+                placeholder="id,word,phonetic,part_of_speech,definition,advanced_sentence,basic_sentence,collocations,unit_tag,srs_stage\n1,abandon,,v.,放棄；遺棄,To leave...,They had to...,abandon a plan,高二下 > 第一課,0"
+            )
+            raw_csv_input = ""
+            if up_csv is not None:
+                try:
+                    raw_csv_input = up_csv.getvalue().decode("utf-8-sig")
+                except UnicodeDecodeError:
+                    raw_csv_input = up_csv.getvalue().decode("cp950", errors="replace")
+            elif (csv_text_box or "").strip():
+                raw_csv_input = csv_text_box
+
+            if raw_csv_input.strip():
+                _preview_recs = parse_csv_records(raw_csv_input, current_unit_tag)
+                if _preview_recs:
+                    _u_cnt = len({r["unit_tag"] for r in _preview_recs})
+                    st.info(f"偵測到 **{len(_preview_recs)}** 筆單字，橫跨 **{_u_cnt}** 個單元／課次，按下方按鈕檢查並寫入。")
+                else:
+                    st.warning("CSV 沒有讀到有效的 `word` 欄位，請確認第一列是否為標題列。")
+            if st.button("解析 CSV 並預覽", type="primary", **W_BTN, key="btn_parse_csv"):
+                csv_recs = parse_csv_records(raw_csv_input, current_unit_tag)
+                if csv_recs:
+                    start_batch_preview(csv_recs, current_unit_tag, raw_csv_input, is_csv=True)
+                else:
+                    st.warning("請先上傳 CSV 檔案或貼上 CSV 內容（需含標題列）。")
 
 # =====================================================================
 # 字彙管理（維護者權限）
