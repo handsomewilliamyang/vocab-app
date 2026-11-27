@@ -614,7 +614,7 @@ def delete_user_nicknames(ws, nicknames):
 def rename_user_nickname(ws, old_nick, new_nick):
     """維護者用：幫學生改名（完整保留原進度與熟練度）。回傳 (成功與否, 訊息)。"""
     new_clean = re.sub(r"\s+", " ", str(new_nick or "").strip())
-    if not new_clean or len(new_clean) > 20:
+    if not new_clean or new_clean == ADMIN_SENTINEL or len(new_clean) > 20:
         return False, "新暱稱不可空白，且不可超過 20 字。"
     col_a = ws.col_values(1)
     old_rn = next((i + 1 for i, v in enumerate(col_a) if i > 0 and str(v).strip().lower() == old_nick.strip().lower()), None)
@@ -709,9 +709,25 @@ def set_user_stage(level, row, new_stage):
     st.session_state["_user_dirty_n"] = st.session_state.get("_user_dirty_n", 0) + 1
 
 
+ADMIN_SENTINEL = "__ADMIN__"
+
+
+def enter_admin_direct():
+    """維護者直接從登入頁進入：解鎖全部管理功能，且不會在「使用者進度」建立假學生紀錄。"""
+    _clear_session_learning_state()
+    st.session_state["current_user"] = ADMIN_SENTINEL
+    st.session_state["_is_admin"] = True
+    st.session_state["_prog_store"] = {}
+    st.session_state["_user_srs"] = {lv: {} for lv in LEVELS}
+    st.session_state["menu_sel"] = "字彙管理"
+    st.session_state["_last_menu_sel"] = "字彙管理"
+    _set_qp("u", "")
+    st.session_state["_flash"] = "已進入維護者模式（不會計入學生名單）。"
+
+
 def flush_user_profile(force=False):
     nick = st.session_state.get("current_user")
-    if not nick:
+    if not nick or nick == ADMIN_SENTINEL:
         return True
     if not force and not st.session_state.get("_user_dirty"):
         return True
@@ -754,7 +770,7 @@ except Exception as e:
 # ---------------------------------------------------------------------
 if not st.session_state.get("current_user"):
     qp_nick = _get_qp("u").strip()
-    if qp_nick and len(qp_nick) <= 20:
+    if qp_nick and qp_nick != ADMIN_SENTINEL and len(qp_nick) <= 20:
         with st.spinner(f"載入「{qp_nick}」的學習進度…"):
             try:
                 activate_user(user_ws, qp_nick, show_welcome=True)
@@ -805,7 +821,7 @@ if not st.session_state.get("current_user"):
             go = st.form_submit_button("進入學習", type="primary", **W_FORM)
         if go:
             clean_nick = re.sub(r"\s+", " ", (nick_input or "").strip())
-            if not clean_nick:
+            if not clean_nick or clean_nick == ADMIN_SENTINEL:
                 st.warning("請先輸入暱稱。")
             else:
                 with st.spinner(f"載入「{clean_nick}」的學習進度…"):
@@ -817,7 +833,7 @@ if not st.session_state.get("current_user"):
                 st.rerun()
 
         try:
-            existing_nicks = list_existing_nicknames(user_ws)
+            existing_nicks = [nm for nm in list_existing_nicknames(user_ws) if nm != ADMIN_SENTINEL]
         except Exception:
             existing_nicks = []
 
@@ -839,9 +855,27 @@ if not st.session_state.get("current_user"):
                         activate_user(user_ws, picked_nick, show_welcome=True)
                     st.rerun()
 
+    # 維護者入口直接放在登入頁下方，不用先建假學生暱稱就能進後台
+    with st.expander("🔧 維護者登入（管理單字庫／文章／學生）"):
+        if ADMIN_PASSWORD:
+            with st.form("admin_direct_login"):
+                apw0 = st.text_input("維護者密碼", type="password", placeholder="請輸入 Secrets 裡的 admin_password")
+                go_admin = st.form_submit_button("以維護者身分進入", type="primary", **W_FORM)
+            if go_admin:
+                if hmac.compare_digest(apw0.encode(), ADMIN_PASSWORD.encode()):
+                    enter_admin_direct()
+                    st.rerun()
+                else:
+                    st.error("維護者密碼錯誤")
+        else:
+            st.caption("目前 Secrets 尚未設定 `admin_password`，點下方可直接進入管理（建議之後到 Streamlit Secrets 新增一行 `admin_password = \"你的密碼\"` 上鎖）。")
+            if st.button("以維護者身分直接進入", type="primary", **W_BTN, key="admin_direct_nopw"):
+                enter_admin_direct()
+                st.rerun()
+
     st.stop()
 
-# 登入成功後把暱稱記進本機 localStorage（只寫一次）
+# 登入成功後把暱稱記進本機 localStorage（只寫一次；維護者直登不寫入本機暱稱）
 if st.session_state.get("_save_nick_ls"):
     _nick_to_save = st.session_state.pop("_save_nick_ls")
     components.html(f"""<script>
@@ -852,7 +886,9 @@ if st.session_state.get("_save_nick_ls"):
     </script>""", height=0)
 
 current_user = st.session_state["current_user"]
-is_admin = (not ADMIN_PASSWORD) or bool(st.session_state.get("_is_admin"))
+is_admin_only = (current_user == ADMIN_SENTINEL)
+display_user = "維護者" if is_admin_only else current_user
+is_admin = is_admin_only or (not ADMIN_PASSWORD) or bool(st.session_state.get("_is_admin"))
 MENUS = ADMIN_MENUS if is_admin else STUDENT_MENUS
 
 # ---------------------------------------------------------------------
@@ -861,30 +897,42 @@ MENUS = ADMIN_MENUS if is_admin else STUDENT_MENUS
 st.title("📚 我愛背單字")
 
 with st.container(key="user_bar"):
-    ub1, ub2, ub3 = st.columns([3, 1.2, 1.2])
-    _dirty = bool(st.session_state.get("_user_dirty"))
-    _dot_cls = "user-dot dirty" if _dirty else "user-dot"
-    _sync_tip = "尚有未同步進度" if _dirty else "雲端已同步"
-    _admin_tag = "<span class='admin-pill'>🔧 維護者</span>" if (ADMIN_PASSWORD and is_admin) else ""
-    ub1.markdown(
-        f"<span class='user-pill' title='{_sync_tip}'><span class='{_dot_cls}'></span>👤 {esc(current_user)}</span>{_admin_tag}",
-        unsafe_allow_html=True,
-    )
-    if ub2.button("💾 同步進度", key="btn_sync_now", **W_BTN, help="立刻將目前的背誦位置與熟練度寫入雲端"):
-        with st.spinner("同步中…"):
-            ok = flush_user_profile(force=True)
-        if ok:
-            st.session_state["_flash"] = f"「{current_user}」的學習進度已同步到雲端！"
-        else:
-            st.session_state["_warn"] = "同步失敗（網路或 Google 限速），請稍後再試。"
-        st.rerun()
-    if ub3.button("切換暱稱", key="btn_switch_user", **W_BTN):
-        flush_user_profile(force=False)
-        _clear_session_learning_state()
-        st.session_state.pop("current_user", None)
-        st.session_state["_clear_nick_ls"] = True
-        _set_qp("u", "")
-        st.rerun()
+    if is_admin_only:
+        ub1, ub2 = st.columns([3.8, 1.4])
+        ub1.markdown(
+            "<span class='admin-pill' style='margin-left:0; padding:4px 11px; font-size:13px;'>🔧 維護者模式（不計入學生名單）</span>",
+            unsafe_allow_html=True,
+        )
+        if ub2.button("退出維護者", key="btn_switch_user", **W_BTN):
+            _clear_session_learning_state()
+            st.session_state["_is_admin"] = False
+            st.session_state.pop("current_user", None)
+            st.rerun()
+    else:
+        ub1, ub2, ub3 = st.columns([3, 1.2, 1.2])
+        _dirty = bool(st.session_state.get("_user_dirty"))
+        _dot_cls = "user-dot dirty" if _dirty else "user-dot"
+        _sync_tip = "尚有未同步進度" if _dirty else "雲端已同步"
+        _admin_tag = "<span class='admin-pill'>🔧 維護者</span>" if (ADMIN_PASSWORD and is_admin) else ""
+        ub1.markdown(
+            f"<span class='user-pill' title='{_sync_tip}'><span class='{_dot_cls}'></span>👤 {esc(current_user)}</span>{_admin_tag}",
+            unsafe_allow_html=True,
+        )
+        if ub2.button("💾 同步進度", key="btn_sync_now", **W_BTN, help="立刻將目前的背誦位置與熟練度寫入雲端"):
+            with st.spinner("同步中…"):
+                ok = flush_user_profile(force=True)
+            if ok:
+                st.session_state["_flash"] = f"「{current_user}」的學習進度已同步到雲端！"
+            else:
+                st.session_state["_warn"] = "同步失敗（網路或 Google 限速），請稍後再試。"
+            st.rerun()
+        if ub3.button("切換暱稱", key="btn_switch_user", **W_BTN):
+            flush_user_profile(force=False)
+            _clear_session_learning_state()
+            st.session_state.pop("current_user", None)
+            st.session_state["_clear_nick_ls"] = True
+            _set_qp("u", "")
+            st.rerun()
 
 
 def top_choice(label, options, key):
@@ -1541,7 +1589,7 @@ def student_manager():
 
     records = []
     for r in vals[1:]:
-        if not r or not r[0].strip():
+        if not r or not r[0].strip() or r[0].strip() == ADMIN_SENTINEL:
             continue
         nm = r[0].strip()
         prog = _unpack_json(r[1] if len(r) > 1 else "")
@@ -2237,20 +2285,22 @@ elif main_menu == "字彙管理" and is_admin:
                     st.rerun()
                 st.caption("提醒：刪除會讓還沒按「儲存修改」的內容消失，請先儲存再刪除。刪除後編號會重新從 1 排起。")
 
-        if st.button("產生備份檔（CSV，含目前暱稱熟練度）"):
+        _bk_lbl = "產生備份檔（CSV）" if is_admin_only else "產生備份檔（CSV，含目前暱稱熟練度）"
+        if st.button(_bk_lbl):
             try:
                 backup = load_vocab_full(active_worksheet)[HEADERS].copy()
             except Exception as e:
                 st.error(f"備份失敗：{e}")
                 st.stop()
-            backup['srs_stage'] = [
-                str(get_user_stage(current_sheet_name, w, p))
-                for w, p in zip(backup['word'], backup['part_of_speech'])
-            ]
+            if not is_admin_only:
+                backup['srs_stage'] = [
+                    str(get_user_stage(current_sheet_name, w, p))
+                    for w, p in zip(backup['word'], backup['part_of_speech'])
+                ]
             st.download_button(
                 "點此下載",
                 data=backup.to_csv(index=False).encode("utf-8-sig"),
-                file_name=f"vocab_{selected_level}_{current_user}.csv",
+                file_name=f"vocab_{selected_level}.csv" if is_admin_only else f"vocab_{selected_level}_{current_user}.csv",
                 mime="text/csv",
             )
 
@@ -2377,7 +2427,7 @@ elif main_menu == "背誦單字":
                         or cur_idx == len(queue) - 1):
                     flush_user_profile(force=True)
 
-            st.progress(mastered / unique_total, text=f"{current_user} 已熟練（4 顆星以上）{mastered} / {unique_total}")
+            st.progress(mastered / unique_total, text=f"{display_user} 已熟練（4 顆星以上）{mastered} / {unique_total}")
             with st.container(border=True):
                 pos_disp = str(row.get('part_of_speech', '')).strip().rstrip('.')
                 pos_html = f"<span class='fc-pos'>{esc(pos_disp)}.</span>" if pos_disp else ""
@@ -2700,47 +2750,48 @@ if _cur_snap != st.session_state.get("_last_prog_snap"):
 # ---------------------------------------------------------------------
 # 頁尾：個人進度管理 ＋ 維護者解鎖／退出
 # ---------------------------------------------------------------------
-with st.expander("⚙️ 進階設定（個人重設／維護者登入）"):
-    st.markdown(f"**重設「{current_user}」的個人進度**")
-    reset_stars = st.checkbox("連同 0～5 顆星熟練度也一起歸零（預設只重設背誦／測驗位置）", value=False)
-    if st.button("重設我的進度", key="btn_reset_prog", **W_BTN):
-        st.session_state["_prog_store"] = {}
-        if reset_stars:
-            st.session_state["_user_srs"] = {lv: {} for lv in LEVELS}
-        with st.spinner("重設並同步中…"):
-            ok = flush_user_profile(force=True)
-        for _k in ("flash_sig", "flash_queue", "game_key", "game_queue",
-                   "wrong_answers", "is_finished", "last_feedback", "ex_submitted",
-                   "_pending_flash_restore", "_pending_game_restore"):
-            st.session_state.pop(_k, None)
-        for _lv in LEVELS:
-            for _pf in ("_f_applied_", "_g_applied_", "_e_applied_"):
-                st.session_state.pop(f"{_pf}{_lv}", None)
-        st.session_state["_flash"] = f"已重設「{current_user}」的進度" + ("與熟練度" if reset_stars else "")
-        if not ok:
-            st.session_state["_warn"] = "雲端同步失敗，請稍後再按一次「💾 同步進度」。"
-        st.rerun()
+if not is_admin_only:
+    with st.expander("⚙️ 進階設定（個人重設／維護者登入）"):
+        st.markdown(f"**重設「{current_user}」的個人進度**")
+        reset_stars = st.checkbox("連同 0～5 顆星熟練度也一起歸零（預設只重設背誦／測驗位置）", value=False)
+        if st.button("重設我的進度", key="btn_reset_prog", **W_BTN):
+            st.session_state["_prog_store"] = {}
+            if reset_stars:
+                st.session_state["_user_srs"] = {lv: {} for lv in LEVELS}
+            with st.spinner("重設並同步中…"):
+                ok = flush_user_profile(force=True)
+            for _k in ("flash_sig", "flash_queue", "game_key", "game_queue",
+                       "wrong_answers", "is_finished", "last_feedback", "ex_submitted",
+                       "_pending_flash_restore", "_pending_game_restore"):
+                st.session_state.pop(_k, None)
+            for _lv in LEVELS:
+                for _pf in ("_f_applied_", "_g_applied_", "_e_applied_"):
+                    st.session_state.pop(f"{_pf}{_lv}", None)
+            st.session_state["_flash"] = f"已重設「{current_user}」的進度" + ("與熟練度" if reset_stars else "")
+            if not ok:
+                st.session_state["_warn"] = "雲端同步失敗，請稍後再按一次「💾 同步進度」。"
+            st.rerun()
 
-    if ADMIN_PASSWORD:
-        st.markdown("---")
-        if is_admin:
-            st.success("目前為 🔧 維護者模式（已解鎖新增單字、字彙管理、文章管理、學生管理）。")
-            if st.button("退出維護者模式", key="btn_admin_logout", **W_BTN):
-                st.session_state["_is_admin"] = False
-                st.session_state["menu_sel"] = STUDENT_MENUS[0]
-                st.session_state["_last_menu_sel"] = STUDENT_MENUS[0]
-                st.rerun()
-        else:
-            with st.form("admin_unlock_form"):
-                apw = st.text_input("維護者密碼", type="password", placeholder="輸入 admin_password 解鎖管理功能")
-                unlock = st.form_submit_button("解鎖維護者功能", type="primary", **W_FORM)
-            if unlock:
-                if hmac.compare_digest(apw.encode(), ADMIN_PASSWORD.encode()):
-                    st.session_state["_is_admin"] = True
-                    st.session_state["_flash"] = "已進入維護者模式！"
+        if ADMIN_PASSWORD:
+            st.markdown("---")
+            if is_admin:
+                st.success("目前為 🔧 維護者模式（已解鎖新增單字、字彙管理、文章管理、學生管理）。")
+                if st.button("退出維護者模式", key="btn_admin_logout", **W_BTN):
+                    st.session_state["_is_admin"] = False
+                    st.session_state["menu_sel"] = STUDENT_MENUS[0]
+                    st.session_state["_last_menu_sel"] = STUDENT_MENUS[0]
                     st.rerun()
-                else:
-                    st.error("維護者密碼錯誤")
+            else:
+                with st.form("admin_unlock_form"):
+                    apw = st.text_input("維護者密碼", type="password", placeholder="輸入 admin_password 解鎖管理功能")
+                    unlock = st.form_submit_button("解鎖維護者功能", type="primary", **W_FORM)
+                if unlock:
+                    if hmac.compare_digest(apw.encode(), ADMIN_PASSWORD.encode()):
+                        st.session_state["_is_admin"] = True
+                        st.session_state["_flash"] = "已進入維護者模式！"
+                        st.rerun()
+                    else:
+                        st.error("維護者密碼錯誤")
 
 st.markdown("<p style='text-align:center; opacity:.5; font-size:12px; margin-top:.8rem;'>版權所有，切勿模仿</p>", unsafe_allow_html=True)
 
