@@ -616,20 +616,28 @@ def speech_buttons(text, justify="flex-start"):
 # ---------------------------------------------------------------------
 SPEAKING_CLIENT_JS = r"""
 (function () {
-  if (window.__vspkVer === 1) return;
-  window.__vspkVer = 1;
+  var VER = 2;
+  if (window.__vspkVer === VER) return;
+  if (typeof window.__vspkTeardown === "function") {
+    try { window.__vspkTeardown(); } catch (e) {}
+  }
+  window.__vspkVer = VER;
 
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
   var state = window.__vspkState = {
     rec: null,
     listening: false,
     speaking: false,
+    recSeq: 0,
+    speakSeq: 0,
     speakTimer: null,
     autoWatchdog: null,
     comboTimer: null,
+    startDelayTimer: null,
+    lastCardId: "",
     lastAutoId: "",
-    abortedBySystem: false,
-    audioCtx: null
+    audioCtx: null,
+    obs: null
   };
 
   function escHtml(s) {
@@ -649,19 +657,19 @@ SPEAKING_CLIENT_JS = r"""
       var ctx = state.audioCtx;
       if (ctx.state === "suspended") ctx.resume();
       var now = ctx.currentTime;
-      var notes = kind === "good" ? [523.25, 659.25, 783.99] : [660, 880];
+      var notes = kind === "good" ? [523.25, 659.25, 783.99] : [740];
       notes.forEach(function (freq, idx) {
         var osc = ctx.createOscillator();
         var gain = ctx.createGain();
         osc.type = "sine";
-        osc.frequency.setValueAtTime(freq, now + idx * 0.085);
-        gain.gain.setValueAtTime(0.001, now + idx * 0.085);
-        gain.gain.exponentialRampToValueAtTime(0.09, now + idx * 0.085 + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.085 + 0.13);
+        osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.08);
+        gain.gain.exponentialRampToValueAtTime(0.075, now + idx * 0.08 + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.09);
         osc.connect(gain);
         gain.connect(ctx.destination);
-        osc.start(now + idx * 0.085);
-        osc.stop(now + idx * 0.085 + 0.14);
+        osc.start(now + idx * 0.08);
+        osc.stop(now + idx * 0.08 + 0.1);
       });
     } catch (e) {}
   }
@@ -697,6 +705,7 @@ SPEAKING_CLIENT_JS = r"""
     if (state.speakTimer) { clearTimeout(state.speakTimer); state.speakTimer = null; }
     if (state.autoWatchdog) { clearTimeout(state.autoWatchdog); state.autoWatchdog = null; }
     if (state.comboTimer) { clearTimeout(state.comboTimer); state.comboTimer = null; }
+    if (state.startDelayTimer) { clearTimeout(state.startDelayTimer); state.startDelayTimer = null; }
   }
 
   function setMicBtnUI(root, listening) {
@@ -733,19 +742,34 @@ SPEAKING_CLIENT_JS = r"""
     if (txtEl) txtEl.textContent = text || "請開始大聲念出來…";
   }
 
-  function abortAll() {
+  function clearResult(root) {
+    if (!root) return;
+    var box = root.querySelector(".spk-result");
+    if (!box) return;
+    box.classList.remove("show");
+    box.innerHTML = "";
+    box.removeAttribute("data-scored-cid");
+  }
+
+  function abortAll(alsoClearResult) {
     clearTimers();
+    state.speakSeq++;
+    state.recSeq++;
     state.speaking = false;
+    var hadRec = !!state.rec;
     try { speechSynthesis.cancel(); } catch (e) {}
     if (state.rec) {
-      state.abortedBySystem = true;
-      try { state.rec.abort(); } catch (e) {}
+      var oldRec = state.rec;
       state.rec = null;
+      try { oldRec.onstart = oldRec.onresult = oldRec.onerror = oldRec.onend = null; } catch (e) {}
+      try { oldRec.abort(); } catch (e) {}
     }
     state.listening = false;
     var root = document.getElementById("spk-root");
     setMicBtnUI(root, false);
     setInterim(root, false, "");
+    if (alsoClearResult) clearResult(root);
+    return hadRec;
   }
 
   // ---------- 英文正規化與即時發音評分演算法 ----------
@@ -1176,11 +1200,26 @@ SPEAKING_CLIENT_JS = r"""
         '<div class="spk-chips">' + chipsHtml + '</div>' +
       '</div>' +
       '<div class="spk-heard"><span class="spk-heard-lbl">🎙️ 系統聽到：</span>' + escHtml(res.spoken || "（無）") + '</div>';
+    box.setAttribute("data-scored-cid", root.getAttribute("data-card-id") || "");
     box.classList.add("show");
     setStatus(root, res.score >= 80 ? "is-done" : "is-warn",
       "評分完成：" + res.score + " 分！可點「🎙️ 直接開念」立刻重試，或按下方「下一題 ›」。");
     if (res.score >= 80) playChime("good");
     recordScore(root, res.score);
+  }
+
+  function ensureCardFresh(root) {
+    if (!root) return;
+    var cid = root.getAttribute("data-card-id") || "";
+    var box = root.querySelector(".spk-result");
+    if (box) {
+      var scoredCid = box.getAttribute("data-scored-cid");
+      if (scoredCid !== null && scoredCid !== cid) {
+        clearResult(root);
+      } else if (box.classList.contains("show") && scoredCid !== cid) {
+        clearResult(root);
+      }
+    }
   }
 
   // ---------- 示範發音（先念一次給學生聽） ----------
@@ -1189,33 +1228,43 @@ SPEAKING_CLIENT_JS = r"""
     if (!root) return;
     var text = root.getAttribute("data-speak-text") || "";
     if (!text) return;
+    var cardIdAtStart = root.getAttribute("data-card-id") || "";
     var lang = root.getAttribute("data-accent") || "en-US";
     var rate = opts.rate || 0.9;
     var thenListen = !!opts.thenListen;
     var isAuto = !!opts.isAuto;
 
-    abortAll();
+    abortAll(false);
+    ensureCardFresh(root);
+    var mySpeakSeq = state.speakSeq;
     state.speaking = true;
     setStatus(root, "is-speaking",
       rate < 0.8 ? "🐢 正在慢速示範發音，請仔細聽…" : "🔊 正在先念一次給你聽，請仔細聽…");
 
     var finished = false;
     var started = false;
+    var isStillValid = function () {
+      var cur = document.getElementById("spk-root");
+      return mySpeakSeq === state.speakSeq && cur && cur.getAttribute("data-card-id") === cardIdAtStart;
+    };
+
     var onDone = function () {
-      if (finished) return;
+      if (finished || !isStillValid()) return;
       finished = true;
       clearTimers();
       state.speaking = false;
       var curRoot = document.getElementById("spk-root");
-      if (!curRoot || curRoot !== root) return;
+      if (!curRoot) return;
       if (thenListen && SR) {
         setStatus(curRoot, "is-speaking", "✨ 聽完囉！準備開麥，輪到你念了…");
         state.comboTimer = setTimeout(function () {
+          if (!isStillValid()) return;
           playChime("mic");
           state.comboTimer = setTimeout(function () {
-            startListening(curRoot, { fromAutoCombo: true });
-          }, 160);
-        }, 280);
+            if (!isStillValid()) return;
+            startListening(document.getElementById("spk-root"), { fromAutoCombo: true });
+          }, 220);
+        }, 400);
       } else {
         setStatus(curRoot, "", "🎧 示範完成！請點「🎙️ 直接開念」開始念英文，說完馬上評分。");
       }
@@ -1225,12 +1274,12 @@ SPEAKING_CLIENT_JS = r"""
     var maxMs = Math.max(4500, Math.round((wordCount * 950 / rate) + 2600));
 
     state.speakTimer = setTimeout(function () {
-      if (!finished) {
+      if (!finished && isStillValid()) {
         if (isAuto && !started) {
           finished = true;
           clearTimers();
           state.speaking = false;
-          setStatus(root, "is-warn", "🔇 瀏覽器暫時封鎖了自動播放，請點下方「🎧 先聽再念」或「🔊 再聽一次」開始！");
+          setStatus(document.getElementById("spk-root"), "is-warn", "🔇 瀏覽器暫時封鎖了自動播放，請點下方「🎧 先聽再念」或「🔊 再聽一次」開始！");
         } else {
           onDone();
         }
@@ -1239,46 +1288,51 @@ SPEAKING_CLIENT_JS = r"""
 
     if (isAuto) {
       state.autoWatchdog = setTimeout(function () {
-        if (!started && !finished && !speechSynthesis.speaking) {
+        if (!started && !finished && isStillValid() && !speechSynthesis.speaking) {
           finished = true;
           clearTimers();
           state.speaking = false;
           try { speechSynthesis.cancel(); } catch (e) {}
-          setStatus(root, "is-warn", "🔇 瀏覽器需要點一下才能播聲音，請按「🎧 先聽再念」或「🔊 再聽一次」！");
+          setStatus(document.getElementById("spk-root"), "is-warn", "🔇 瀏覽器需要點一下才能播聲音，請按「🎧 先聽再念」或「🔊 再聽一次」！");
         }
       }, 1050);
     }
 
     setTimeout(function () {
-      if (finished) return;
+      if (finished || !isStillValid()) return;
       try {
         var u = new SpeechSynthesisUtterance(text);
         u.lang = lang;
         u.rate = rate;
         var v = pickVoice(lang);
         if (v) u.voice = v;
-        u.onstart = function () { started = true; };
+        u.onstart = function () {
+          if (!isStillValid()) return;
+          started = true;
+        };
         u.onend = onDone;
         u.onerror = function (ev) {
-          if (finished) return;
+          if (finished || !isStillValid()) return;
           finished = true;
           clearTimers();
           state.speaking = false;
           var errCode = ev && ev.error ? ev.error : "";
+          var cur = document.getElementById("spk-root");
           if (errCode === "not-allowed" || isAuto) {
-            setStatus(root, "is-warn", "🔇 瀏覽器暫時封鎖了自動播放，請點「🎧 先聽再念」或「🔊 再聽一次」開始！");
+            setStatus(cur, "is-warn", "🔇 瀏覽器暫時封鎖了自動播放，請點「🎧 先聽再念」或「🔊 再聽一次」開始！");
           } else if (errCode !== "canceled" && errCode !== "interrupted") {
-            setStatus(root, "is-warn", "示範發音暫時無法播放，請直接點「🎙️ 直接開念」或再按一次示範。");
+            setStatus(cur, "is-warn", "示範發音暫時無法播放，請直接點「🎙️ 直接開念」或再按一次示範。");
           }
         };
         speechSynthesis.speak(u);
       } catch (e) {
+        if (!isStillValid()) return;
         finished = true;
         clearTimers();
         state.speaking = false;
-        setStatus(root, "is-warn", "請點「🎧 先聽再念」或「🔊 再聽一次」聽示範發音。");
+        setStatus(document.getElementById("spk-root"), "is-warn", "請點「🎧 先聽再念」或「🔊 再聽一次」聽示範發音。");
       }
-    }, 45);
+    }, 55);
   }
 
   // ---------- 開始錄音並於說完後馬上評分 ----------
@@ -1295,8 +1349,10 @@ SPEAKING_CLIENT_JS = r"""
       return;
     }
 
-    abortAll();
-    state.abortedBySystem = false;
+    var cardIdAtStart = root.getAttribute("data-card-id") || "";
+    var hadPrevRec = abortAll(false);
+    clearResult(root);
+    var myRecSeq = state.recSeq;
     var lang = root.getAttribute("data-accent") || "en-US";
     var variants = [];
     try { variants = JSON.parse(root.getAttribute("data-variants") || "[]"); } catch (e) {}
@@ -1305,128 +1361,170 @@ SPEAKING_CLIENT_JS = r"""
       if (fallbackT) variants = [fallbackT];
     }
 
-    var rec = new SR();
-    rec.lang = lang;
-    rec.interimResults = true;
-    rec.continuous = false;
-    rec.maxAlternatives = 5;
-
-    var finalSegs = [];
-    var lastInterim = "";
-    var scored = false;
-    var hadError = false;
-
-    rec.onstart = function () {
-      state.listening = true;
-      setMicBtnUI(root, true);
-      setStatus(root, "is-listening", "🎙️ 正在聆聽… 請大聲念出英文（說完自動馬上評分）");
-      setInterim(root, true, "正在等你開口念…");
+    var isStillValid = function () {
+      var cur = document.getElementById("spk-root");
+      return myRecSeq === state.recSeq && cur && cur.getAttribute("data-card-id") === cardIdAtStart;
     };
 
-    rec.onresult = function (ev) {
-      var interimParts = [];
-      finalSegs = [];
-      for (var i = 0; i < ev.results.length; i++) {
-        var r = ev.results[i];
-        if (r.isFinal) {
-          var alts = [];
-          for (var a = 0; a < r.length; a++) {
-            alts.push({ transcript: (r[a].transcript || "").trim(), confidence: r[a].confidence || 0 });
+    function beginRec() {
+      if (!isStillValid()) return;
+      var curRoot0 = document.getElementById("spk-root");
+      var rec = new SR();
+      rec.lang = lang;
+      rec.interimResults = true;
+      rec.continuous = false;
+      rec.maxAlternatives = 5;
+
+      var finalSegs = [];
+      var lastInterim = "";
+      var scored = false;
+      var hadError = false;
+
+      rec.onstart = function () {
+        if (!isStillValid()) {
+          try { rec.abort(); } catch (e) {}
+          return;
+        }
+        var cur = document.getElementById("spk-root");
+        state.listening = true;
+        setMicBtnUI(cur, true);
+        setStatus(cur, "is-listening", "🎙️ 正在聆聽… 請大聲念出英文（說完自動馬上評分）");
+        setInterim(cur, true, "正在等你開口念…");
+      };
+
+      rec.onresult = function (ev) {
+        if (!isStillValid()) return;
+        var cur = document.getElementById("spk-root");
+        var interimParts = [];
+        finalSegs = [];
+        for (var i = 0; i < ev.results.length; i++) {
+          var r = ev.results[i];
+          if (r.isFinal) {
+            var alts = [];
+            for (var a = 0; a < r.length; a++) {
+              alts.push({ transcript: (r[a].transcript || "").trim(), confidence: r[a].confidence || 0 });
+            }
+            if (alts.length) finalSegs.push(alts);
+          } else {
+            interimParts.push((r[0].transcript || "").trim());
           }
-          if (alts.length) finalSegs.push(alts);
-        } else {
-          interimParts.push((r[0].transcript || "").trim());
         }
-      }
-      var joinedFinal = finalSegs.map(function (alts) { return alts[0].transcript; }).join(" ").trim();
-      var live = (joinedFinal + " " + interimParts.join(" ")).trim();
-      if (live) {
-        lastInterim = live;
-        setInterim(root, true, live);
-      }
-    };
-
-    rec.onerror = function (ev) {
-      if (state.abortedBySystem) return;
-      hadError = true;
-      var code = ev && ev.error ? ev.error : "";
-      if (code === "aborted") return;
-      var msg = "語音辨識發生錯誤，請再試一次。";
-      if (code === "not-allowed" || code === "service-not-allowed") {
-        msg = "無法使用麥克風！請在瀏覽器網址列允許麥克風權限後再試一次。";
-      } else if (code === "no-speech") {
-        msg = "沒有聽到聲音喔！請靠近麥克風再大聲念一次。";
-      } else if (code === "audio-capture") {
-        msg = "找不到麥克風裝置，請確認耳機或麥克風是否已接好。";
-      } else if (code === "network") {
-        msg = "語音辨識需要網路連線，請檢查網路狀態後再試。";
-      }
-      setStatus(root, "is-warn", msg);
-    };
-
-    rec.onend = function () {
-      state.listening = false;
-      state.rec = null;
-      setMicBtnUI(root, false);
-      setInterim(root, false, "");
-      if (state.abortedBySystem || scored) return;
-
-      var candidates = [];
-      if (finalSegs.length === 1) {
-        candidates = finalSegs[0].filter(function (c) { return c.transcript; });
-      } else if (finalSegs.length > 1) {
-        // 組合多段最終結果（取 Top-1 完整句 + 最多 4 組替代句）
-        var top1 = finalSegs.map(function (a) { return a[0].transcript; }).join(" ").trim();
-        var avgConf = finalSegs.reduce(function (acc, a) { return acc + (a[0].confidence || 0); }, 0) / finalSegs.length;
-        if (top1) candidates.push({ transcript: top1, confidence: avgConf });
-        for (var altIdx = 1; altIdx < 4; altIdx++) {
-          var altStr = finalSegs.map(function (a) { return (a[altIdx] || a[0]).transcript; }).join(" ").trim();
-          if (altStr && altStr !== top1) candidates.push({ transcript: altStr, confidence: avgConf * 0.95 });
+        var joinedFinal = finalSegs.map(function (alts) { return alts[0].transcript; }).join(" ").trim();
+        var live = (joinedFinal + " " + interimParts.join(" ")).trim();
+        if (live) {
+          lastInterim = live;
+          setInterim(cur, true, live);
         }
-      } else if (lastInterim) {
-        candidates.push({ transcript: lastInterim, confidence: 0.85 });
-      }
+      };
 
-      if (candidates.length) {
-        scored = true;
-        var curRoot = document.getElementById("spk-root");
-        if (curRoot === root) {
+      rec.onerror = function (ev) {
+        if (!isStillValid()) return;
+        hadError = true;
+        var code = ev && ev.error ? ev.error : "";
+        if (code === "aborted") return;
+        var msg = "語音辨識發生錯誤，請再試一次。";
+        if (code === "not-allowed" || code === "service-not-allowed") {
+          msg = "無法使用麥克風！請在瀏覽器網址列允許麥克風權限後再試一次。";
+        } else if (code === "no-speech") {
+          msg = "沒有聽到聲音喔！請靠近麥克風再大聲念一次。";
+        } else if (code === "audio-capture") {
+          msg = "找不到麥克風裝置，請確認耳機或麥克風是否已接好。";
+        } else if (code === "network") {
+          msg = "語音辨識需要網路連線，請檢查網路狀態後再試。";
+        }
+        setStatus(document.getElementById("spk-root"), "is-warn", msg);
+      };
+
+      rec.onend = function () {
+        if (!isStillValid()) return;
+        var cur = document.getElementById("spk-root");
+        state.listening = false;
+        if (state.rec === rec) state.rec = null;
+        setMicBtnUI(cur, false);
+        setInterim(cur, false, "");
+        if (scored) return;
+
+        var candidates = [];
+        if (finalSegs.length === 1) {
+          candidates = finalSegs[0].filter(function (c) { return c.transcript; });
+        } else if (finalSegs.length > 1) {
+          var top1 = finalSegs.map(function (a) { return a[0].transcript; }).join(" ").trim();
+          var avgConf = finalSegs.reduce(function (acc, a) { return acc + (a[0].confidence || 0); }, 0) / finalSegs.length;
+          if (top1) candidates.push({ transcript: top1, confidence: avgConf });
+          for (var altIdx = 1; altIdx < 4; altIdx++) {
+            var altStr = finalSegs.map(function (a) { return (a[altIdx] || a[0]).transcript; }).join(" ").trim();
+            if (altStr && altStr !== top1) candidates.push({ transcript: altStr, confidence: avgConf * 0.95 });
+          }
+        } else if (lastInterim) {
+          candidates.push({ transcript: lastInterim, confidence: 0.85 });
+        }
+
+        if (candidates.length) {
+          scored = true;
           var res = evaluateBest(variants, candidates);
-          if (res) renderResult(curRoot, res);
+          if (res) renderResult(cur, res);
+        } else if (!hadError) {
+          setStatus(cur, "is-warn", "沒有偵測到語音，請再點一次「🎙️ 直接開念」並大聲念出英文。");
         }
-      } else if (!hadError) {
-        setStatus(root, "is-warn", "沒有偵測到語音，請再點一次「🎙️ 直接開念」並大聲念出英文。");
-      }
-    };
+      };
 
-    try {
-      state.rec = rec;
-      rec.start();
-    } catch (e) {
-      state.rec = null;
-      state.listening = false;
-      setMicBtnUI(root, false);
-      if (opts.fromAutoCombo) {
-        setStatus(root, "is-warn", "🎙️ 聽完示範了！請點下方「🎙️ 直接開念」開始念英文（此瀏覽器需要手動點麥克風）。");
-      } else {
-        setStatus(root, "is-warn", "無法啟動麥克風，請重新點擊「🎙️ 直接開念」試試看。");
+      try {
+        state.rec = rec;
+        rec.start();
+      } catch (e) {
+        if (state.rec === rec) state.rec = null;
+        state.listening = false;
+        setMicBtnUI(curRoot0, false);
+        if (opts.fromAutoCombo) {
+          setStatus(curRoot0, "is-warn", "🎙️ 聽完示範了！請點下方「🎙️ 直接開念」開始念英文（此瀏覽器需要手動點麥克風）。");
+        } else {
+          setStatus(curRoot0, "is-warn", "無法啟動麥克風，請重新點擊「🎙️ 直接開念」試試看。");
+        }
       }
+    }
+
+    if (hadPrevRec) {
+      state.startDelayTimer = setTimeout(beginRec, 140);
+    } else {
+      beginRec();
     }
   }
 
+  // ---------- 監看 React 重複利用 #spk-root 時的換卡同步清理 ----------
+  function watchRoot(root) {
+    try {
+      if (state.obs) { state.obs.disconnect(); state.obs = null; }
+      if (!root || typeof MutationObserver === "undefined") return;
+      state.obs = new MutationObserver(function () {
+        var cur = document.getElementById("spk-root");
+        if (!cur) return;
+        var cid = cur.getAttribute("data-card-id") || "";
+        if (cid && cid !== state.lastCardId) {
+          abortAll(true);
+          state.lastCardId = cid;
+        } else {
+          ensureCardFresh(cur);
+        }
+      });
+      state.obs.observe(root, { attributes: true, attributeFilter: ["data-card-id", "data-speak-text"] });
+    } catch (e) {}
+  }
+
   // ---------- 全域事件委派 ----------
-  document.addEventListener("click", function (e) {
+  function onDocClick(e) {
+    if (window.__vspkVer !== VER) return;
     var t = e.target;
     if (!t || !t.closest) return;
 
-    // 切換選單或換卡時立刻停止播音／錄音
+    // 切換選單或換卡時立刻停止播音／錄音並清除舊評分
     if (t.closest(".st-key-menu_sel button, .st-key-level_sel button")) {
       state.lastAutoId = "";
-      abortAll();
+      state.lastCardId = "";
+      abortAll(true);
       return;
     }
     if (t.closest(".st-key-btn_prev button, .st-key-btn_next button, .st-key-btn_know button, .st-key-btn_forget button")) {
-      abortAll();
+      abortAll(true);
       return;
     }
 
@@ -1453,6 +1551,7 @@ SPEAKING_CLIENT_JS = r"""
     if (!actBtn) return;
     var root = document.getElementById("spk-root");
     if (!root) return;
+    ensureCardFresh(root);
     var act = actBtn.getAttribute("data-spk-act");
     if (act === "combo") {
       speakTarget(root, { rate: 0.9, thenListen: true, isAuto: false });
@@ -1467,9 +1566,10 @@ SPEAKING_CLIENT_JS = r"""
       try { window.sessionStorage.removeItem(k); } catch (err) {}
       renderStats(root);
     }
-  }, true);
+  }
 
-  document.addEventListener("keydown", function (e) {
+  function onDocKeydown(e) {
+    if (window.__vspkVer !== VER) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     var el = document.activeElement;
     if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
@@ -1482,26 +1582,42 @@ SPEAKING_CLIENT_JS = r"""
       e.preventDefault();
       startListening(root, { fromAutoCombo: false });
     }
-  });
+  }
 
+  document.addEventListener("click", onDocClick, true);
+  document.addEventListener("keydown", onDocKeydown);
   window.addEventListener("beforeunload", abortAll);
 
-  // ---------- 卡片掛載（換題時自動先念一次給學生聽） ----------
+  window.__vspkTeardown = function () {
+    abortAll(false);
+    if (state.obs) { try { state.obs.disconnect(); } catch (e) {} state.obs = null; }
+    document.removeEventListener("click", onDocClick, true);
+    document.removeEventListener("keydown", onDocKeydown);
+    window.removeEventListener("beforeunload", abortAll);
+  };
+
+  // ---------- 卡片掛載（換題時清除舊結果並自動先念一次給學生聽） ----------
   window.__vspkMount = function (cardId) {
     var tries = 0;
     function tryMount() {
       var root = document.getElementById("spk-root");
       if (!root || root.getAttribute("data-card-id") !== cardId) {
-        if (++tries < 10) setTimeout(tryMount, 60);
+        if (++tries < 15) setTimeout(tryMount, 60);
         return;
       }
+      watchRoot(root);
       renderStats(root);
       var unsup = root.querySelector(".spk-unsupported");
       if (unsup) {
         unsup.style.display = SR ? "none" : "block";
       }
+      if (state.lastCardId !== cardId) {
+        abortAll(true);
+        state.lastCardId = cardId;
+      } else {
+        ensureCardFresh(root);
+      }
       if (state.lastAutoId !== cardId) {
-        abortAll();
         state.lastAutoId = cardId;
         var autoSpeak = root.getAttribute("data-auto-speak") === "1";
         var autoListen = root.getAttribute("data-auto-listen") === "1";
@@ -1512,6 +1628,8 @@ SPEAKING_CLIENT_JS = r"""
               speakTarget(cur, { rate: 0.9, thenListen: autoListen, isAuto: true });
             }
           }, 220);
+        } else {
+          setStatus(root, "", "🎧 點「🎧 先聽一次 → 自動跟讀」或「🔊 再聽一次」先聽示範，再開口跟讀！");
         }
       }
     }
@@ -1524,7 +1642,7 @@ SPEAKING_INIT_HTML = f"""
 <script>
 (function () {{
   var p = window.parent;
-  if (!p || p.__vspkVer === 1) return;
+  if (!p || p.__vspkVer === 2) return;
   try {{
     var s = p.document.createElement('script');
     s.textContent = {json.dumps(SPEAKING_CLIENT_JS)};
@@ -1544,7 +1662,7 @@ def speaking_init():
 def speaking_mount_card(card_id):
     cid_js = json.dumps(card_id)
     components.html(
-        f"<script>(function(){{var n=0;function go(){{try{{if(window.parent&&window.parent.__vspkMount){{window.parent.__vspkMount({cid_js});return;}}}}catch(e){{}}if(++n<20)setTimeout(go,50);}}go();}})();</script>",
+        f"<script>(function(){{var n=0;function go(){{try{{if(window.parent&&window.parent.__vspkVer===2&&window.parent.__vspkMount){{window.parent.__vspkMount({cid_js});return;}}}}catch(e){{}}if(++n<25)setTimeout(go,50);}}go();}})();</script>",
         height=0,
     )
 
@@ -1595,7 +1713,7 @@ def render_speaking_stage(card_id, speak_text, variants, accent_lang, auto_speak
     v_attr = html.escape(json.dumps(variants, ensure_ascii=False), quote=True)
     cid_attr = html.escape(card_id, quote=True)
     sk_attr = html.escape(stats_key, quote=True)
-    init_status = "🎧 準備先念一次給你聽…" if auto_speak else "🎧 點「🎧 先聽再念」或「🔊 再聽一次」先聽示範，再開口跟讀！"
+    init_status = "🎧 準備先念一次給你聽…" if auto_speak else "🎧 點「🎧 先聽一次 → 自動跟讀」或「🔊 再聽一次」先聽示範，再開口跟讀！"
     st.markdown(
         f'<div id="spk-root" class="spk-root"'
         f' data-card-id="{cid_attr}"'
@@ -1621,7 +1739,7 @@ def render_speaking_stage(card_id, speak_text, variants, accent_lang, auto_speak
         f'    <div class="spk-interim-lbl">🔴 即時辨識中（說完自動評分）</div>'
         f'    <div class="spk-interim-text"></div>'
         f'  </div>'
-        f'  <div class="spk-result"></div>'
+        f'  <div class="spk-result" data-cid="{cid_attr}"></div>'
         f'</div>',
         unsafe_allow_html=True,
     )
