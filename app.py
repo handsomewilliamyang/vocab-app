@@ -45,6 +45,7 @@ st.markdown("""
 :root {
   --acc:#4F6FE0; --acc-hover:#3F5BC4; --acc-soft:rgba(79,111,224,.16);
   --ok:#2FA37A;  --ok-soft:rgba(47,163,122,.15);
+  --warn:#D98A2B; --warn-soft:rgba(217,138,43,.16);
   --bad:#E0675F; --bad-soft:rgba(224,103,95,.15);
   --card:rgba(128,128,128,.055);
   --line:rgba(128,128,128,.34);
@@ -323,6 +324,151 @@ div[data-baseweb="input"]:focus-within, div[data-baseweb="textarea"]:focus-withi
 }
 .slot-gap { width:14px; }
 
+/* ---------- 我愛念英文（先聽示範 ＋ 說完馬上評分） ---------- */
+.spk-root { margin-top:6px; }
+.spk-stats {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;
+  padding:7px 12px; margin-bottom:12px; border-radius:var(--r-sm);
+  border:1px dashed var(--line); background:rgba(128,128,128,.04);
+  font-size:13px; letter-spacing:.02em;
+}
+.spk-stats-items { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+.spk-stats b { color:var(--acc); font-weight:700; }
+.spk-stats-reset {
+  background:transparent; color:inherit; border:1px dashed var(--line); border-radius:3px;
+  padding:2px 8px; font-size:12px; cursor:pointer; opacity:.75;
+}
+.spk-stats-reset:hover { border-color:var(--acc); color:var(--acc); opacity:1; }
+
+.spk-target-sent {
+  font-size:clamp(20px,5.2vw,26px); font-weight:700; line-height:1.68;
+  padding:10px 6px 8px; letter-spacing:.01em; word-break:break-word;
+}
+.spk-kw {
+  background:linear-gradient(transparent 58%, var(--acc-soft) 58%);
+  border-bottom:2px solid var(--acc);
+  padding:0 3px 1px; border-radius:2px;
+}
+.spk-phonetic {
+  font-size:15px; opacity:.72; font-family:"Segoe UI",system-ui,sans-serif;
+  margin-top:2px; letter-spacing:.02em;
+}
+
+.spk-status {
+  display:flex; align-items:center; gap:9px;
+  padding:9px 13px; margin:12px 0 10px; border-radius:var(--r-sm);
+  border:1px dashed var(--line); background:rgba(128,128,128,.05);
+  font-size:14px; font-weight:600; line-height:1.45;
+  transition:border-color .15s, background .15s;
+}
+.spk-status.is-speaking { border-color:var(--acc); border-style:solid; background:var(--acc-soft); color:var(--acc); }
+.spk-status.is-listening { border-color:var(--bad); border-style:solid; background:var(--bad-soft); color:var(--bad); }
+.spk-status.is-done { border-color:var(--ok); border-style:solid; background:var(--ok-soft); color:var(--ok); }
+.spk-status.is-warn { border-color:var(--warn); border-style:dashed; background:var(--warn-soft); color:var(--warn); }
+
+.spk-dot {
+  width:9px; height:9px; border-radius:50%; background:currentColor; flex-shrink:0;
+}
+.spk-status.is-listening .spk-dot,
+.spk-status.is-speaking .spk-dot {
+  animation:spk-pulse 1.1s ease-in-out infinite;
+}
+@keyframes spk-pulse {
+  0%, 100% { transform:scale(1); opacity:1; }
+  50% { transform:scale(1.55); opacity:.4; }
+}
+
+.spk-controls {
+  display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0 6px;
+}
+.spk-btn {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  min-height:46px; padding:8px 15px; border-radius:var(--r-sm);
+  border:1.5px dashed var(--line); background:transparent; color:inherit;
+  font-size:15px; font-weight:700; letter-spacing:.03em; cursor:pointer;
+  transition:all .14s; flex:1 1 auto;
+}
+.spk-btn:hover { border-color:var(--acc); border-style:solid; color:var(--acc); background:var(--acc-soft); }
+.spk-btn:active { transform:translateY(1px); }
+.spk-btn-primary {
+  background:var(--acc); border:1.5px solid var(--acc); color:#fff;
+  flex:1.6 1 210px;
+}
+.spk-btn-primary:hover { background:var(--acc-hover); border-color:var(--acc-hover); color:#fff; }
+.spk-btn-mic {
+  border:1.5px solid var(--ok); color:var(--ok); background:var(--ok-soft);
+  flex:1.3 1 170px;
+}
+.spk-btn-mic:hover { background:var(--ok); color:#fff; }
+.spk-btn-mic.listening {
+  border:2px solid var(--bad); background:var(--bad); color:#fff;
+  box-shadow:0 0 0 4px var(--bad-soft);
+}
+.spk-btn-mic.listening:hover { background:#c9554d; border-color:#c9554d; color:#fff; }
+
+.spk-interim {
+  display:none; margin:10px 0 4px; padding:10px 14px; border-radius:var(--r-sm);
+  border:1.5px dashed var(--bad); background:var(--bad-soft);
+  font-size:16px; line-height:1.55;
+}
+.spk-interim.show { display:block; }
+.spk-interim-lbl { font-size:12px; font-weight:700; color:var(--bad); letter-spacing:.05em; margin-bottom:2px; }
+
+.spk-result {
+  display:none; margin-top:14px; padding:14px 16px; border-radius:var(--r);
+  border:1.5px solid var(--line); background:rgba(128,128,128,.04);
+}
+.spk-result.show { display:block; animation:spk-fade .22s ease-out; }
+@keyframes spk-fade { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
+
+.spk-score-head {
+  display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+  padding-bottom:12px; border-bottom:1px dashed var(--line); margin-bottom:12px;
+}
+.spk-stamp {
+  min-width:84px; padding:8px 12px; text-align:center; border-radius:var(--r);
+  font-weight:800; line-height:1.15; flex-shrink:0;
+  outline:1px dashed currentColor; outline-offset:-5px;
+}
+.spk-stamp-num { font-size:28px; letter-spacing:-.02em; }
+.spk-stamp-unit { font-size:12px; opacity:.85; }
+.spk-stamp.grade-high { border:2px solid var(--ok); background:var(--ok-soft); color:var(--ok); }
+.spk-stamp.grade-mid { border:2px solid var(--acc); background:var(--acc-soft); color:var(--acc); }
+.spk-stamp.grade-warn { border:2px solid var(--warn); background:var(--warn-soft); color:var(--warn); }
+.spk-stamp.grade-low { border:2px solid var(--bad); background:var(--bad-soft); color:var(--bad); }
+
+.spk-grade-info { flex:1; min-width:180px; }
+.spk-grade-title { font-size:18px; font-weight:700; line-height:1.35; }
+.spk-grade-stars { font-size:15px; letter-spacing:2px; margin:2px 0; color:var(--acc); }
+.spk-grade-msg { font-size:14px; opacity:.85; }
+
+.spk-diff-wrap { margin:6px 0 10px; }
+.spk-diff-hint { font-size:12px; opacity:.72; margin-bottom:6px; }
+.spk-chips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.spk-chip {
+  display:inline-flex; flex-direction:column; align-items:center;
+  padding:4px 10px; border-radius:3px; font-size:16px; font-weight:700;
+  cursor:pointer; transition:transform .1s, opacity .1s; background:transparent; color:inherit;
+}
+.spk-chip:hover { transform:translateY(-1px); }
+.spk-chip:active { transform:translateY(0); }
+.spk-chip.w-ok { border:1px solid var(--ok); background:var(--ok-soft); color:var(--ok); }
+.spk-chip.w-near { border:1.5px dashed var(--warn); background:var(--warn-soft); color:var(--warn); }
+.spk-chip.w-miss { border:1.5px dashed var(--bad); background:var(--bad-soft); color:var(--bad); }
+.spk-chip-sub { font-size:11px; font-weight:600; opacity:.85; line-height:1.2; margin-top:1px; }
+
+.spk-heard {
+  margin-top:8px; padding:8px 11px; border-radius:3px;
+  border:1px dashed var(--line); background:rgba(128,128,128,.04);
+  font-size:14px; line-height:1.5;
+}
+.spk-heard-lbl { font-weight:700; opacity:.78; margin-right:6px; }
+.spk-unsupported {
+  margin-top:10px; padding:10px 13px; border-radius:var(--r-sm);
+  border:1.5px dashed var(--warn); background:var(--warn-soft);
+  font-size:14px; line-height:1.55;
+}
+
 /* 隱藏 Streamlit Cloud 右下角徽章與頭像 */
 [class*="viewerBadge"], [class*="_profileContainer_"], [class*="_profilePreview"],
 [data-testid="appCreatorAvatar"], [data-testid="manage-app-button"], .stDeployButton { display:none !important; }
@@ -335,6 +481,7 @@ div[data-baseweb="input"]:focus-within, div[data-baseweb="textarea"]:focus-withi
   [data-testid="stMetric"] { padding:8px 12px !important; }
   .st-key-menu_sel button { padding:0 12px !important; font-size:14px !important; }
   .st-key-btn_know button, .st-key-btn_forget button { font-size:15px !important; }
+  .spk-btn { font-size:14px; padding:8px 11px; }
 }
 @media (min-width:900px) { .stApp { font-size:17px; } .fc-line { font-size:17px; } }
 @media (pointer:coarse) { [data-baseweb="select"] > div, .stTextInput input { min-height:44px; } }
@@ -345,12 +492,15 @@ div[data-baseweb="input"]:focus-within, div[data-baseweb="textarea"]:focus-withi
 # ---------------------------------------------------------------------
 # 常數設定
 # ---------------------------------------------------------------------
-STUDENT_MENUS = ["背誦單字", "我是拼字王"]
-ADMIN_MENUS = ["背誦單字", "我是拼字王", "新增單字", "字彙管理", "文章管理", "學生管理"]
+STUDENT_MENUS = ["背誦單字", "我是拼字王", "我愛念英文"]
+ADMIN_MENUS = ["背誦單字", "我是拼字王", "我愛念英文", "新增單字", "字彙管理", "文章管理", "學生管理"]
 LEVELS = ["國中部", "高中部", "TOEIC"]
 SHORT_LABEL = {"我是拼字王": "拼字王"}
 FLASH_ORDERS = ["不熟的優先", "隨機", "依編號順序"]
 GAME_MODES = ["標準模式 (中文提示 + 發音)", "進階挑戰模式 (聽英文解釋拼單字)", "專家模式 (文意選填／克漏字)"]
+SPEAK_MODES = ["單字跟讀", "例句跟讀", "自由練習"]
+SPEAK_ACCENTS = ["US 美式", "GB 英式", "AU 澳洲"]
+SPEAK_ACCENT_LANG = {"US 美式": "en-US", "GB 英式": "en-GB", "AU 澳洲": "en-AU"}
 
 ALL_SEM = "全部單字"
 ALL_UNIT = "全部單元"
@@ -459,6 +609,1023 @@ def speech_buttons(text, justify="flex-start"):
         f'</div>',
         unsafe_allow_html=True
     )
+
+
+# ---------------------------------------------------------------------
+# 我愛念英文：示範朗讀（先念一次）＋ 瀏覽器即時語音辨識與評分引擎
+# ---------------------------------------------------------------------
+SPEAKING_CLIENT_JS = r"""
+(function () {
+  if (window.__vspkVer === 1) return;
+  window.__vspkVer = 1;
+
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  var state = window.__vspkState = {
+    rec: null,
+    listening: false,
+    speaking: false,
+    speakTimer: null,
+    autoWatchdog: null,
+    comboTimer: null,
+    lastAutoId: "",
+    abortedBySystem: false,
+    audioCtx: null
+  };
+
+  function escHtml(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function playChime(kind) {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!state.audioCtx) state.audioCtx = new AC();
+      var ctx = state.audioCtx;
+      if (ctx.state === "suspended") ctx.resume();
+      var now = ctx.currentTime;
+      var notes = kind === "good" ? [523.25, 659.25, 783.99] : [660, 880];
+      notes.forEach(function (freq, idx) {
+        var osc = ctx.createOscillator();
+        var gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + idx * 0.085);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.085);
+        gain.gain.exponentialRampToValueAtTime(0.09, now + idx * 0.085 + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.085 + 0.13);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.085);
+        osc.stop(now + idx * 0.085 + 0.14);
+      });
+    } catch (e) {}
+  }
+
+  function pickVoice(lang) {
+    try {
+      var voices = speechSynthesis.getVoices() || [];
+      if (!voices.length) return null;
+      var want = String(lang || "en-US").toLowerCase();
+      var prefix = want.split("-")[0];
+      var exact = voices.filter(function (v) { return (v.lang || "").toLowerCase() === want; });
+      var pool = exact.length ? exact : voices.filter(function (v) {
+        return (v.lang || "").toLowerCase().indexOf(prefix) === 0;
+      });
+      if (!pool.length) return null;
+      var score = function (v) {
+        var n = (v.name || "").toLowerCase();
+        var s = 0;
+        if (n.indexOf("natural") >= 0 || n.indexOf("neural") >= 0) s += 5;
+        if (n.indexOf("google") >= 0) s += 4;
+        if (n.indexOf("samantha") >= 0 || n.indexOf("daniel") >= 0 || n.indexOf("karen") >= 0 || n.indexOf("aria") >= 0 || n.indexOf("jenny") >= 0) s += 3;
+        if (v.localService) s += 1;
+        return s;
+      };
+      pool.sort(function (a, b) { return score(b) - score(a); });
+      return pool[0];
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function clearTimers() {
+    if (state.speakTimer) { clearTimeout(state.speakTimer); state.speakTimer = null; }
+    if (state.autoWatchdog) { clearTimeout(state.autoWatchdog); state.autoWatchdog = null; }
+    if (state.comboTimer) { clearTimeout(state.comboTimer); state.comboTimer = null; }
+  }
+
+  function setMicBtnUI(root, listening) {
+    if (!root) return;
+    var btn = root.querySelector('[data-spk-act="mic"]');
+    if (!btn) return;
+    if (listening) {
+      btn.classList.add("listening");
+      btn.textContent = "⏹️ 說完了，馬上評分";
+    } else {
+      btn.classList.remove("listening");
+      btn.textContent = "🎙️ 直接開念";
+    }
+  }
+
+  function setStatus(root, cls, msg) {
+    if (!root) return;
+    var el = root.querySelector(".spk-status");
+    if (!el) return;
+    el.className = "spk-status" + (cls ? " " + cls : "");
+    el.innerHTML = '<span class="spk-dot"></span><span>' + escHtml(msg) + '</span>';
+  }
+
+  function setInterim(root, show, text) {
+    if (!root) return;
+    var box = root.querySelector(".spk-interim");
+    if (!box) return;
+    if (!show) {
+      box.classList.remove("show");
+      return;
+    }
+    box.classList.add("show");
+    var txtEl = box.querySelector(".spk-interim-text");
+    if (txtEl) txtEl.textContent = text || "請開始大聲念出來…";
+  }
+
+  function abortAll() {
+    clearTimers();
+    state.speaking = false;
+    try { speechSynthesis.cancel(); } catch (e) {}
+    if (state.rec) {
+      state.abortedBySystem = true;
+      try { state.rec.abort(); } catch (e) {}
+      state.rec = null;
+    }
+    state.listening = false;
+    var root = document.getElementById("spk-root");
+    setMicBtnUI(root, false);
+    setInterim(root, false, "");
+  }
+
+  // ---------- 英文正規化與即時發音評分演算法 ----------
+  var CONTRACTIONS = {
+    "i'm": "i am", "you're": "you are", "we're": "we are", "they're": "they are",
+    "he's": "he is", "she's": "she is", "it's": "it is", "that's": "that is",
+    "there's": "there is", "here's": "here is", "what's": "what is", "who's": "who is",
+    "where's": "where is", "let's": "let us",
+    "don't": "do not", "doesn't": "does not", "didn't": "did not",
+    "can't": "cannot", "cannot": "can not", "won't": "will not",
+    "wouldn't": "would not", "couldn't": "could not", "shouldn't": "should not",
+    "isn't": "is not", "aren't": "are not", "wasn't": "was not", "weren't": "were not",
+    "haven't": "have not", "hasn't": "has not", "hadn't": "had not",
+    "i've": "i have", "you've": "you have", "we've": "we have", "they've": "they have",
+    "i'll": "i will", "you'll": "you will", "he'll": "he will", "she'll": "she will",
+    "we'll": "we will", "they'll": "they will", "it'll": "it will",
+    "i'd": "i would", "you'd": "you would", "he'd": "he would", "she'd": "she would",
+    "we'd": "we would", "they'd": "they would", "mustn't": "must not", "needn't": "need not"
+  };
+
+  var UK_TO_US = {
+    "colour": "color", "colours": "colors", "favourite": "favorite", "favourites": "favorites",
+    "favour": "favor", "centre": "center", "centres": "centers", "theatre": "theater",
+    "travelling": "traveling", "travelled": "traveled", "traveller": "traveler",
+    "organise": "organize", "organised": "organized", "realise": "realize", "realised": "realized",
+    "apologise": "apologize", "recognise": "recognize", "defence": "defense", "licence": "license",
+    "practise": "practice", "programme": "program", "cheque": "check", "grey": "gray",
+    "behaviour": "behavior", "neighbour": "neighbor", "humour": "humor", "honour": "honor",
+    "labour": "labor", "flavour": "flavor", "harbour": "harbor", "rumour": "rumor",
+    "catalogue": "catalog", "dialogue": "dialog", "analyse": "analyze", "fulfil": "fulfill",
+    "jewellery": "jewelry", "aeroplane": "airplane", "maths": "math", "tyre": "tire"
+  };
+
+  var NUM_MAP = {
+    "0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "5": "five",
+    "6": "six", "7": "seven", "8": "eight", "9": "nine", "10": "ten",
+    "11": "eleven", "12": "twelve", "13": "thirteen", "14": "fourteen", "15": "fifteen",
+    "16": "sixteen", "17": "seventeen", "18": "eighteen", "19": "nineteen", "20": "twenty",
+    "30": "thirty", "40": "forty", "50": "fifty", "60": "sixty", "70": "seventy",
+    "80": "eighty", "90": "ninety", "100": "hundred", "1000": "thousand",
+    "1st": "first", "2nd": "second", "3rd": "third", "4th": "fourth", "5th": "fifth"
+  };
+
+  var HOMOPHONE_GROUPS = [
+    ["right", "write", "rite"], ["see", "sea"], ["hear", "here"], ["know", "no"],
+    ["new", "knew"], ["pair", "pear", "pare"], ["peace", "piece"], ["plain", "plane"],
+    ["son", "sun"], ["tail", "tale"], ["wait", "weight"], ["weak", "week"],
+    ["wear", "where"], ["weather", "whether"], ["whole", "hole"], ["wood", "would"],
+    ["flour", "flower"], ["bare", "bear"], ["break", "brake"], ["buy", "by", "bye"],
+    ["cell", "sell"], ["cent", "sent", "scent"], ["dear", "deer"], ["die", "dye"],
+    ["fair", "fare"], ["feat", "feet"], ["for", "four", "fore"], ["heal", "heel"],
+    ["hour", "our"], ["knight", "night"], ["knot", "not"], ["mail", "male"],
+    ["main", "mane"], ["meat", "meet"], ["one", "won"], ["pale", "pail"],
+    ["passed", "past"], ["pray", "prey"], ["rain", "reign", "rein"], ["read", "red"],
+    ["road", "rode"], ["role", "roll"], ["root", "route"], ["sail", "sale"],
+    ["scene", "seen"], ["sight", "site", "cite"], ["some", "sum"], ["stair", "stare"],
+    ["steal", "steel"], ["sweet", "suite"], ["their", "there"], ["threw", "through"],
+    ["to", "too", "two"], ["toe", "tow"], ["vain", "vein", "vane"], ["waist", "waste"],
+    ["way", "weigh"], ["which", "witch"], ["aloud", "allowed"], ["blew", "blue"],
+    ["board", "bored"], ["cite", "site", "sight"], ["coarse", "course"], ["desert", "dessert"],
+    ["eye", "i"], ["flu", "flew"], ["grate", "great"], ["groan", "grown"],
+    ["guessed", "guest"], ["hair", "hare"], ["hall", "haul"], ["higher", "hire"],
+    ["idle", "idol"], ["loan", "lone"], ["made", "maid"], ["minor", "miner"],
+    ["morning", "mourning"], ["none", "nun"], ["patience", "patients"], ["principal", "principle"],
+    ["profit", "prophet"], ["raise", "rays"], ["ring", "wring"], ["sew", "so", "sow"],
+    ["sole", "soul"], ["stationary", "stationery"], ["tide", "tied"], ["warn", "worn"]
+  ];
+  var HOMOPHONE_ID = {};
+  HOMOPHONE_GROUPS.forEach(function (grp, idx) {
+    grp.forEach(function (w) { HOMOPHONE_ID[w] = idx + 1; });
+  });
+
+  function normalizeTextToTokens(raw) {
+    var s = String(raw || "")
+      .toLowerCase()
+      .replace(/[\u2018\u2019\u02BC]/g, "'")
+      .replace(/[\u2013\u2014\-/]/g, " ")
+      .replace(/[^a-z0-9'\s]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!s) return [];
+    var rawWords = s.split(" ");
+    var out = [];
+    rawWords.forEach(function (w) {
+      w = w.replace(/^'+|'+$/g, "");
+      if (!w) return;
+      if (CONTRACTIONS[w]) {
+        CONTRACTIONS[w].split(" ").forEach(function (p) { out.push(p); });
+        return;
+      }
+      w = w.replace(/'s$/, "");
+      w = w.replace(/'/g, "");
+      if (!w) return;
+      if (NUM_MAP[w]) { out.push(NUM_MAP[w]); return; }
+      if (UK_TO_US[w]) { out.push(UK_TO_US[w]); return; }
+      out.push(w);
+    });
+    return out;
+  }
+
+  function displayWordsFromTarget(raw) {
+    var parts = String(raw || "").trim().split(/\s+/).filter(Boolean);
+    var out = [];
+    parts.forEach(function (tok) {
+      var norm = normalizeTextToTokens(tok);
+      if (!norm.length) return;
+      if (norm.length === 1) {
+        out.push({ display: tok, clean: norm[0] });
+      } else {
+        norm.forEach(function (n, idx) {
+          out.push({ display: idx === 0 ? tok : n, clean: n });
+        });
+      }
+    });
+    return out;
+  }
+
+  function phonKey(w) {
+    var s = String(w || "").toLowerCase().replace(/[^a-z]/g, "");
+    if (!s) return "";
+    s = s
+      .replace(/^kn/, "n")
+      .replace(/^wr/, "r")
+      .replace(/^wh/, "w")
+      .replace(/^ps/, "s")
+      .replace(/tion|sion/g, "shn")
+      .replace(/ough/g, "o")
+      .replace(/igh/g, "i")
+      .replace(/ph/g, "f")
+      .replace(/ck/g, "k")
+      .replace(/tch/g, "ch")
+      .replace(/qu/g, "kw")
+      .replace(/c([eiy])/g, "s$1")
+      .replace(/c/g, "k")
+      .replace(/x/g, "ks")
+      .replace(/ee|ea/g, "i")
+      .replace(/oo/g, "u")
+      .replace(/ow|ou/g, "au")
+      .replace(/mb$/, "m")
+      .replace(/e$/, "")
+      .replace(/(.)\1+/g, "$1");
+    return s || w;
+  }
+
+  function levDist(a, b) {
+    var m = a.length, n = b.length;
+    if (!m) return n;
+    if (!n) return m;
+    var prev = new Array(n + 1);
+    var curr = new Array(n + 1);
+    for (var j = 0; j <= n; j++) prev[j] = j;
+    for (var i = 1; i <= m; i++) {
+      curr[0] = i;
+      for (var j2 = 1; j2 <= n; j2++) {
+        var cost = a[i - 1] === b[j2 - 1] ? 0 : 1;
+        curr[j2] = Math.min(prev[j2] + 1, curr[j2 - 1] + 1, prev[j2 - 1] + cost);
+      }
+      var tmp = prev; prev = curr; curr = tmp;
+    }
+    return prev[n];
+  }
+
+  function levSim(a, b) {
+    if (a === b) return 1;
+    var mx = Math.max(a.length, b.length);
+    if (!mx) return 1;
+    return Math.max(0, 1 - levDist(a, b) / mx);
+  }
+
+  function wordSim(a, b) {
+    if (!a || !b) return 0;
+    if (a === b) return 1;
+    if (HOMOPHONE_ID[a] && HOMOPHONE_ID[a] === HOMOPHONE_ID[b]) return 1;
+    var cs = levSim(a, b);
+    var ps = levSim(phonKey(a), phonKey(b));
+    return 0.6 * cs + 0.4 * ps;
+  }
+
+  function alignAndScoreOne(targetText, spokenText, confidence, altIndex) {
+    var tItems = displayWordsFromTarget(targetText);
+    var sTokens = normalizeTextToTokens(spokenText);
+    if (!tItems.length) {
+      return { score: 0, items: [], spoken: spokenText, exact: false };
+    }
+    if (!sTokens.length) {
+      return {
+        score: 0,
+        items: tItems.map(function (t) { return { display: t.display, clean: t.clean, status: "miss", heard: "", sim: 0 }; }),
+        spoken: spokenText,
+        exact: false
+      };
+    }
+
+    // 單字模式特化：若說出的片語中剛好包含完全一致的目標字（且不超過 2 字），給予合理評分
+    if (tItems.length === 1) {
+      var tw = tItems[0].clean;
+      var bestSim = 0, bestTok = sTokens[0];
+      sTokens.forEach(function (st) {
+        var sm = wordSim(tw, st);
+        if (sm > bestSim) { bestSim = sm; bestTok = st; }
+      });
+      // 若整串拼起來更像（例如複合字 "ice cream" vs "icecream"）
+      var joinedSpoken = sTokens.join("");
+      var joinedSim = wordSim(tw, joinedSpoken);
+      if (joinedSim > bestSim) { bestSim = joinedSim; bestTok = joinedSpoken; }
+
+      var extraPen = Math.max(0, sTokens.length - 1) * 8;
+      var score, status;
+      if (bestSim >= 0.999) {
+        var c = confidence > 0 ? Math.min(1, confidence) : 0.9;
+        var base = altIndex === 0 ? Math.round(90 + 10 * c) : Math.max(90, Math.round(88 + 10 * c));
+        score = Math.max(70, Math.min(100, base - extraPen));
+        status = "ok";
+      } else if (bestSim >= 0.62) {
+        score = Math.max(0, Math.min(92, Math.round(bestSim * 92) - extraPen));
+        status = "near";
+      } else {
+        score = Math.max(0, Math.min(58, Math.round(bestSim * 85) - extraPen));
+        status = "miss";
+      }
+      return {
+        score: score,
+        items: [{ display: tItems[0].display, clean: tw, status: status, heard: bestTok, sim: bestSim }],
+        spoken: spokenText,
+        exact: status === "ok" && extraPen === 0
+      };
+    }
+
+    // 多字／句子模式：Needleman-Wunsch 動態規劃對齊
+    var m = tItems.length, n = sTokens.length;
+    var dp = [], bt = [];
+    var GAP = -0.7;
+    for (var i = 0; i <= m; i++) {
+      dp[i] = new Array(n + 1);
+      bt[i] = new Array(n + 1);
+      dp[i][0] = i * GAP;
+      bt[i][0] = 1; // up (miss target word)
+    }
+    for (var j = 0; j <= n; j++) {
+      dp[0][j] = j * GAP;
+      bt[0][j] = 2; // left (extra spoken word)
+    }
+    bt[0][0] = 0;
+
+    for (var i2 = 1; i2 <= m; i2++) {
+      for (var j2 = 1; j2 <= n; j2++) {
+        var sim = wordSim(tItems[i2 - 1].clean, sTokens[j2 - 1]);
+        var matchVal = sim >= 0.999 ? 2.0 : (sim >= 0.65 ? sim * 1.4 : -0.65);
+        var d = dp[i2 - 1][j2 - 1] + matchVal;
+        var u = dp[i2 - 1][j2] + GAP;
+        var l = dp[i2][j2 - 1] + GAP;
+        if (d >= u && d >= l) { dp[i2][j2] = d; bt[i2][j2] = 0; }
+        else if (u >= l) { dp[i2][j2] = u; bt[i2][j2] = 1; }
+        else { dp[i2][j2] = l; bt[i2][j2] = 2; }
+      }
+    }
+
+    var aligned = [];
+    var extraCount = 0;
+    var ci = m, cj = n;
+    while (ci > 0 || cj > 0) {
+      var dir = bt[ci][cj];
+      if (ci > 0 && cj > 0 && dir === 0) {
+        var sm2 = wordSim(tItems[ci - 1].clean, sTokens[cj - 1]);
+        var st2 = sm2 >= 0.999 ? "ok" : (sm2 >= 0.65 ? "near" : "miss");
+        aligned.push({
+          display: tItems[ci - 1].display,
+          clean: tItems[ci - 1].clean,
+          status: st2,
+          heard: sTokens[cj - 1],
+          sim: sm2
+        });
+        ci--; cj--;
+      } else if (ci > 0 && (cj === 0 || dir === 1)) {
+        aligned.push({
+          display: tItems[ci - 1].display,
+          clean: tItems[ci - 1].clean,
+          status: "miss",
+          heard: "",
+          sim: 0
+        });
+        ci--;
+      } else {
+        extraCount++;
+        cj--;
+      }
+    }
+    aligned.reverse();
+
+    var credit = 0;
+    var allOk = true;
+    aligned.forEach(function (it) {
+      if (it.status === "ok") credit += 1.0;
+      else if (it.status === "near") { credit += it.sim * 0.78; allOk = false; }
+      else allOk = false;
+    });
+
+    var acc = credit / m;
+    var score2;
+    if (allOk && extraCount <= 1) {
+      var c2 = confidence > 0 ? Math.min(1, confidence) : 0.9;
+      score2 = Math.round(92 + 8 * c2) - (extraCount === 1 ? 2 : 0);
+    } else {
+      var extraPen2 = Math.min(12, Math.max(0, extraCount - 1) * 3);
+      score2 = Math.round(acc * 100 - extraPen2);
+    }
+    score2 = Math.max(0, Math.min(100, score2));
+    return { score: score2, items: aligned, spoken: spokenText, exact: allOk && extraCount === 0 };
+  }
+
+  function evaluateBest(variants, candidates) {
+    var best = null;
+    variants.forEach(function (v) {
+      candidates.forEach(function (cand, idx) {
+        var r = alignAndScoreOne(v, cand.transcript, cand.confidence || 0, idx);
+        if (!best || r.score > best.score || (r.score === best.score && r.exact && !best.exact)) {
+          best = r;
+        }
+      });
+    });
+    return best;
+  }
+
+  function gradeInfo(score) {
+    if (score >= 90) return {
+      cls: "grade-high", title: "🏆 S 級・發音超標準！", stars: 5,
+      msg: "咬字非常清楚自然，可以蓋章過關挑戰下一題囉！"
+    };
+    if (score >= 80) return {
+      cls: "grade-high", title: "🌟 A 級・念得很流暢！", stars: 4,
+      msg: "已經達標了！想衝滿分可以再念一次看看。"
+    };
+    if (score >= 65) return {
+      cls: "grade-mid", title: "👍 B 級・不錯喔，快完美了！", stars: 3,
+      msg: "點一下下方標記橘色／紅色的字聽發音，再跟讀一次會更棒！"
+    };
+    if (score >= 45) return {
+      cls: "grade-warn", title: "💪 C 級・多聽一次示範再試試", stars: 2,
+      msg: "先按「🐢 慢速聽」抓清楚重音和音節，再大聲念出來。"
+    };
+    return {
+      cls: "grade-low", title: "🎧 再試一次！別害羞大聲念", stars: 1,
+      msg: "建議先按「🎧 先聽再念」跟著示範發音慢慢念一次。"
+    };
+  }
+
+  // ---------- Session 統計（sessionStorage，不耗雲端額度） ----------
+  function loadStats(key) {
+    try {
+      var raw = window.sessionStorage.getItem(key);
+      var obj = raw ? JSON.parse(raw) : null;
+      if (obj && typeof obj === "object" && obj.cardBest) return obj;
+    } catch (e) {}
+    return { cardBest: {}, attempts: 0 };
+  }
+
+  function saveStats(key, obj) {
+    try { window.sessionStorage.setItem(key, JSON.stringify(obj)); } catch (e) {}
+  }
+
+  function renderStats(root) {
+    if (!root) return;
+    var el = root.querySelector(".spk-stats");
+    if (!el) return;
+    var key = root.getAttribute("data-stats-key") || "vspk_stats";
+    var st = loadStats(key);
+    var scores = Object.keys(st.cardBest).map(function (k) { return st.cardBest[k]; });
+    var count = scores.length;
+    var avg = count ? Math.round(scores.reduce(function (a, b) { return a + b; }, 0) / count) : 0;
+    var passed = scores.filter(function (s) { return s >= 80; }).length;
+    el.innerHTML =
+      '<div class="spk-stats-items">' +
+        '<span>📊 本次練習 <b>' + count + '</b> 題</span>' +
+        '<span>平均 <b>' + (count ? avg + ' 分' : '—') + '</b></span>' +
+        '<span>達標(≥80) <b>' + passed + '</b> 題</span>' +
+      '</div>' +
+      (count ? '<button type="button" class="spk-stats-reset" data-spk-act="reset-stats">歸零統計</button>' : '');
+  }
+
+  function recordScore(root, score) {
+    var key = root.getAttribute("data-stats-key") || "vspk_stats";
+    var cid = root.getAttribute("data-card-id") || "default";
+    var st = loadStats(key);
+    st.attempts = (st.attempts || 0) + 1;
+    var prev = st.cardBest[cid];
+    if (typeof prev !== "number" || score > prev) {
+      st.cardBest[cid] = score;
+    }
+    saveStats(key, st);
+    renderStats(root);
+  }
+
+  function renderResult(root, res) {
+    var box = root.querySelector(".spk-result");
+    if (!box) return;
+    var g = gradeInfo(res.score);
+    var starsHtml = "";
+    for (var s = 1; s <= 5; s++) {
+      starsHtml += s <= g.stars ? "★" : "☆";
+    }
+    var chipsHtml = res.items.map(function (it) {
+      var cls = it.status === "ok" ? "w-ok" : (it.status === "near" ? "w-near" : "w-miss");
+      var sub = "";
+      if (it.status === "near" && it.heard) {
+        sub = '<span class="spk-chip-sub">聽到 ' + escHtml(it.heard) + '</span>';
+      } else if (it.status === "miss") {
+        sub = '<span class="spk-chip-sub">點我聽</span>';
+      }
+      var speakWord = escHtml(it.display.replace(/[^a-zA-Z0-9'\-]/g, "") || it.clean);
+      return '<button type="button" class="spk-chip ' + cls + '" data-spk-word="' + speakWord + '" title="點一下聽這個字的發音">' +
+        '<span>' + escHtml(it.display) + '</span>' + sub + '</button>';
+    }).join("");
+
+    box.innerHTML =
+      '<div class="spk-score-head">' +
+        '<div class="spk-stamp ' + g.cls + '">' +
+          '<div class="spk-stamp-num">' + res.score + '</div>' +
+          '<div class="spk-stamp-unit">分</div>' +
+        '</div>' +
+        '<div class="spk-grade-info">' +
+          '<div class="spk-grade-title">' + escHtml(g.title) + '</div>' +
+          '<div class="spk-grade-stars">' + starsHtml + '</div>' +
+          '<div class="spk-grade-msg">' + escHtml(g.msg) + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="spk-diff-wrap">' +
+        '<div class="spk-diff-hint">逐字檢核（綠＝標準、橘＝接近、紅＝漏念或誤念；點擊任一單字可單獨聽發音）：</div>' +
+        '<div class="spk-chips">' + chipsHtml + '</div>' +
+      '</div>' +
+      '<div class="spk-heard"><span class="spk-heard-lbl">🎙️ 系統聽到：</span>' + escHtml(res.spoken || "（無）") + '</div>';
+    box.classList.add("show");
+    setStatus(root, res.score >= 80 ? "is-done" : "is-warn",
+      "評分完成：" + res.score + " 分！可點「🎙️ 直接開念」立刻重試，或按下方「下一題 ›」。");
+    if (res.score >= 80) playChime("good");
+    recordScore(root, res.score);
+  }
+
+  // ---------- 示範發音（先念一次給學生聽） ----------
+  function speakTarget(root, opts) {
+    opts = opts || {};
+    if (!root) return;
+    var text = root.getAttribute("data-speak-text") || "";
+    if (!text) return;
+    var lang = root.getAttribute("data-accent") || "en-US";
+    var rate = opts.rate || 0.9;
+    var thenListen = !!opts.thenListen;
+    var isAuto = !!opts.isAuto;
+
+    abortAll();
+    state.speaking = true;
+    setStatus(root, "is-speaking",
+      rate < 0.8 ? "🐢 正在慢速示範發音，請仔細聽…" : "🔊 正在先念一次給你聽，請仔細聽…");
+
+    var finished = false;
+    var started = false;
+    var onDone = function () {
+      if (finished) return;
+      finished = true;
+      clearTimers();
+      state.speaking = false;
+      var curRoot = document.getElementById("spk-root");
+      if (!curRoot || curRoot !== root) return;
+      if (thenListen && SR) {
+        setStatus(curRoot, "is-speaking", "✨ 聽完囉！準備開麥，輪到你念了…");
+        state.comboTimer = setTimeout(function () {
+          playChime("mic");
+          state.comboTimer = setTimeout(function () {
+            startListening(curRoot, { fromAutoCombo: true });
+          }, 160);
+        }, 280);
+      } else {
+        setStatus(curRoot, "", "🎧 示範完成！請點「🎙️ 直接開念」開始念英文，說完馬上評分。");
+      }
+    };
+
+    var wordCount = text.split(/\s+/).filter(Boolean).length;
+    var maxMs = Math.max(4500, Math.round((wordCount * 950 / rate) + 2600));
+
+    state.speakTimer = setTimeout(function () {
+      if (!finished) {
+        if (isAuto && !started) {
+          finished = true;
+          clearTimers();
+          state.speaking = false;
+          setStatus(root, "is-warn", "🔇 瀏覽器暫時封鎖了自動播放，請點下方「🎧 先聽再念」或「🔊 再聽一次」開始！");
+        } else {
+          onDone();
+        }
+      }
+    }, maxMs);
+
+    if (isAuto) {
+      state.autoWatchdog = setTimeout(function () {
+        if (!started && !finished && !speechSynthesis.speaking) {
+          finished = true;
+          clearTimers();
+          state.speaking = false;
+          try { speechSynthesis.cancel(); } catch (e) {}
+          setStatus(root, "is-warn", "🔇 瀏覽器需要點一下才能播聲音，請按「🎧 先聽再念」或「🔊 再聽一次」！");
+        }
+      }, 1050);
+    }
+
+    setTimeout(function () {
+      if (finished) return;
+      try {
+        var u = new SpeechSynthesisUtterance(text);
+        u.lang = lang;
+        u.rate = rate;
+        var v = pickVoice(lang);
+        if (v) u.voice = v;
+        u.onstart = function () { started = true; };
+        u.onend = onDone;
+        u.onerror = function (ev) {
+          if (finished) return;
+          finished = true;
+          clearTimers();
+          state.speaking = false;
+          var errCode = ev && ev.error ? ev.error : "";
+          if (errCode === "not-allowed" || isAuto) {
+            setStatus(root, "is-warn", "🔇 瀏覽器暫時封鎖了自動播放，請點「🎧 先聽再念」或「🔊 再聽一次」開始！");
+          } else if (errCode !== "canceled" && errCode !== "interrupted") {
+            setStatus(root, "is-warn", "示範發音暫時無法播放，請直接點「🎙️ 直接開念」或再按一次示範。");
+          }
+        };
+        speechSynthesis.speak(u);
+      } catch (e) {
+        finished = true;
+        clearTimers();
+        state.speaking = false;
+        setStatus(root, "is-warn", "請點「🎧 先聽再念」或「🔊 再聽一次」聽示範發音。");
+      }
+    }, 45);
+  }
+
+  // ---------- 開始錄音並於說完後馬上評分 ----------
+  function startListening(root, opts) {
+    opts = opts || {};
+    if (!root) return;
+    if (!SR) {
+      setStatus(root, "is-warn", "此瀏覽器不支援即時語音辨識，建議改用 Chrome、Edge 或 Safari。");
+      return;
+    }
+
+    if (state.listening && state.rec) {
+      try { state.rec.stop(); } catch (e) {}
+      return;
+    }
+
+    abortAll();
+    state.abortedBySystem = false;
+    var lang = root.getAttribute("data-accent") || "en-US";
+    var variants = [];
+    try { variants = JSON.parse(root.getAttribute("data-variants") || "[]"); } catch (e) {}
+    if (!variants.length) {
+      var fallbackT = root.getAttribute("data-speak-text") || "";
+      if (fallbackT) variants = [fallbackT];
+    }
+
+    var rec = new SR();
+    rec.lang = lang;
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.maxAlternatives = 5;
+
+    var finalSegs = [];
+    var lastInterim = "";
+    var scored = false;
+    var hadError = false;
+
+    rec.onstart = function () {
+      state.listening = true;
+      setMicBtnUI(root, true);
+      setStatus(root, "is-listening", "🎙️ 正在聆聽… 請大聲念出英文（說完自動馬上評分）");
+      setInterim(root, true, "正在等你開口念…");
+    };
+
+    rec.onresult = function (ev) {
+      var interimParts = [];
+      finalSegs = [];
+      for (var i = 0; i < ev.results.length; i++) {
+        var r = ev.results[i];
+        if (r.isFinal) {
+          var alts = [];
+          for (var a = 0; a < r.length; a++) {
+            alts.push({ transcript: (r[a].transcript || "").trim(), confidence: r[a].confidence || 0 });
+          }
+          if (alts.length) finalSegs.push(alts);
+        } else {
+          interimParts.push((r[0].transcript || "").trim());
+        }
+      }
+      var joinedFinal = finalSegs.map(function (alts) { return alts[0].transcript; }).join(" ").trim();
+      var live = (joinedFinal + " " + interimParts.join(" ")).trim();
+      if (live) {
+        lastInterim = live;
+        setInterim(root, true, live);
+      }
+    };
+
+    rec.onerror = function (ev) {
+      if (state.abortedBySystem) return;
+      hadError = true;
+      var code = ev && ev.error ? ev.error : "";
+      if (code === "aborted") return;
+      var msg = "語音辨識發生錯誤，請再試一次。";
+      if (code === "not-allowed" || code === "service-not-allowed") {
+        msg = "無法使用麥克風！請在瀏覽器網址列允許麥克風權限後再試一次。";
+      } else if (code === "no-speech") {
+        msg = "沒有聽到聲音喔！請靠近麥克風再大聲念一次。";
+      } else if (code === "audio-capture") {
+        msg = "找不到麥克風裝置，請確認耳機或麥克風是否已接好。";
+      } else if (code === "network") {
+        msg = "語音辨識需要網路連線，請檢查網路狀態後再試。";
+      }
+      setStatus(root, "is-warn", msg);
+    };
+
+    rec.onend = function () {
+      state.listening = false;
+      state.rec = null;
+      setMicBtnUI(root, false);
+      setInterim(root, false, "");
+      if (state.abortedBySystem || scored) return;
+
+      var candidates = [];
+      if (finalSegs.length === 1) {
+        candidates = finalSegs[0].filter(function (c) { return c.transcript; });
+      } else if (finalSegs.length > 1) {
+        // 組合多段最終結果（取 Top-1 完整句 + 最多 4 組替代句）
+        var top1 = finalSegs.map(function (a) { return a[0].transcript; }).join(" ").trim();
+        var avgConf = finalSegs.reduce(function (acc, a) { return acc + (a[0].confidence || 0); }, 0) / finalSegs.length;
+        if (top1) candidates.push({ transcript: top1, confidence: avgConf });
+        for (var altIdx = 1; altIdx < 4; altIdx++) {
+          var altStr = finalSegs.map(function (a) { return (a[altIdx] || a[0]).transcript; }).join(" ").trim();
+          if (altStr && altStr !== top1) candidates.push({ transcript: altStr, confidence: avgConf * 0.95 });
+        }
+      } else if (lastInterim) {
+        candidates.push({ transcript: lastInterim, confidence: 0.85 });
+      }
+
+      if (candidates.length) {
+        scored = true;
+        var curRoot = document.getElementById("spk-root");
+        if (curRoot === root) {
+          var res = evaluateBest(variants, candidates);
+          if (res) renderResult(curRoot, res);
+        }
+      } else if (!hadError) {
+        setStatus(root, "is-warn", "沒有偵測到語音，請再點一次「🎙️ 直接開念」並大聲念出英文。");
+      }
+    };
+
+    try {
+      state.rec = rec;
+      rec.start();
+    } catch (e) {
+      state.rec = null;
+      state.listening = false;
+      setMicBtnUI(root, false);
+      if (opts.fromAutoCombo) {
+        setStatus(root, "is-warn", "🎙️ 聽完示範了！請點下方「🎙️ 直接開念」開始念英文（此瀏覽器需要手動點麥克風）。");
+      } else {
+        setStatus(root, "is-warn", "無法啟動麥克風，請重新點擊「🎙️ 直接開念」試試看。");
+      }
+    }
+  }
+
+  // ---------- 全域事件委派 ----------
+  document.addEventListener("click", function (e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+
+    // 切換選單或換卡時立刻停止播音／錄音
+    if (t.closest(".st-key-menu_sel button, .st-key-level_sel button")) {
+      state.lastAutoId = "";
+      abortAll();
+      return;
+    }
+    if (t.closest(".st-key-btn_prev button, .st-key-btn_next button, .st-key-btn_know button, .st-key-btn_forget button")) {
+      abortAll();
+      return;
+    }
+
+    var wordBtn = t.closest(".spk-chip[data-spk-word]");
+    if (wordBtn) {
+      var w = wordBtn.getAttribute("data-spk-word");
+      var rootW = document.getElementById("spk-root");
+      if (w) {
+        try {
+          speechSynthesis.cancel();
+          var u = new SpeechSynthesisUtterance(w);
+          var lg = rootW ? (rootW.getAttribute("data-accent") || "en-US") : "en-US";
+          u.lang = lg;
+          u.rate = 0.85;
+          var v = pickVoice(lg);
+          if (v) u.voice = v;
+          speechSynthesis.speak(u);
+        } catch (err) {}
+      }
+      return;
+    }
+
+    var actBtn = t.closest("[data-spk-act]");
+    if (!actBtn) return;
+    var root = document.getElementById("spk-root");
+    if (!root) return;
+    var act = actBtn.getAttribute("data-spk-act");
+    if (act === "combo") {
+      speakTarget(root, { rate: 0.9, thenListen: true, isAuto: false });
+    } else if (act === "listen") {
+      speakTarget(root, { rate: 0.9, thenListen: false, isAuto: false });
+    } else if (act === "slow") {
+      speakTarget(root, { rate: 0.7, thenListen: false, isAuto: false });
+    } else if (act === "mic") {
+      startListening(root, { fromAutoCombo: false });
+    } else if (act === "reset-stats") {
+      var k = root.getAttribute("data-stats-key") || "vspk_stats";
+      try { window.sessionStorage.removeItem(k); } catch (err) {}
+      renderStats(root);
+    }
+  }, true);
+
+  document.addEventListener("keydown", function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    var el = document.activeElement;
+    if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
+    var root = document.getElementById("spk-root");
+    if (!root) return;
+    if (e.key === "r" || e.key === "R") {
+      e.preventDefault();
+      speakTarget(root, { rate: 0.9, thenListen: false, isAuto: false });
+    } else if (e.code === "Space") {
+      e.preventDefault();
+      startListening(root, { fromAutoCombo: false });
+    }
+  });
+
+  window.addEventListener("beforeunload", abortAll);
+
+  // ---------- 卡片掛載（換題時自動先念一次給學生聽） ----------
+  window.__vspkMount = function (cardId) {
+    var tries = 0;
+    function tryMount() {
+      var root = document.getElementById("spk-root");
+      if (!root || root.getAttribute("data-card-id") !== cardId) {
+        if (++tries < 10) setTimeout(tryMount, 60);
+        return;
+      }
+      renderStats(root);
+      var unsup = root.querySelector(".spk-unsupported");
+      if (unsup) {
+        unsup.style.display = SR ? "none" : "block";
+      }
+      if (state.lastAutoId !== cardId) {
+        abortAll();
+        state.lastAutoId = cardId;
+        var autoSpeak = root.getAttribute("data-auto-speak") === "1";
+        var autoListen = root.getAttribute("data-auto-listen") === "1";
+        if (autoSpeak) {
+          setTimeout(function () {
+            var cur = document.getElementById("spk-root");
+            if (cur && cur.getAttribute("data-card-id") === cardId) {
+              speakTarget(cur, { rate: 0.9, thenListen: autoListen, isAuto: true });
+            }
+          }, 220);
+        }
+      }
+    }
+    tryMount();
+  };
+})();
+"""
+
+SPEAKING_INIT_HTML = f"""
+<script>
+(function () {{
+  var p = window.parent;
+  if (!p || p.__vspkVer === 1) return;
+  try {{
+    var s = p.document.createElement('script');
+    s.textContent = {json.dumps(SPEAKING_CLIENT_JS)};
+    p.document.head.appendChild(s);
+  }} catch (err) {{
+    p.__vspkVer = 0;
+  }}
+}})();
+</script>
+"""
+
+
+def speaking_init():
+    components.html(SPEAKING_INIT_HTML, height=0)
+
+
+def speaking_mount_card(card_id):
+    cid_js = json.dumps(card_id)
+    components.html(
+        f"<script>(function(){{var n=0;function go(){{try{{if(window.parent&&window.parent.__vspkMount){{window.parent.__vspkMount({cid_js});return;}}}}catch(e){{}}if(++n<20)setTimeout(go,50);}}go();}})();</script>",
+        height=0,
+    )
+
+
+def clean_speak_target(raw_text, is_sentence=False):
+    """整理待朗讀與評分的英文目標文字，並回傳 (示範朗讀文字, 可接受變體清單)。"""
+    s = str(raw_text or "").strip()
+    if not s:
+        return "", []
+    # 移除括號內的中文補充說明（如 "(名詞)"、"（河岸）"）
+    s = re.sub(r"[（(][^）)]*[\u4e00-\u9fff][^）)]*[）)]", "", s).strip()
+    # 若例句後方附有中文翻譯，僅保留前面的英文部分
+    if is_sentence and re.search(r"[A-Za-z]", s):
+        m = re.search(r"[\u4e00-\u9fff]", s)
+        if m:
+            eng = s[:m.start()].strip(" \t\r\n—–-：:|")
+            if re.search(r"[A-Za-z]", eng):
+                s = eng
+    if not is_sentence and "/" in s:
+        variants = [p.strip() for p in s.split("/") if p.strip()]
+        if variants:
+            return variants[0], variants
+    return s, [s] if s else []
+
+
+def highlight_word_in_sentence(sentence, word):
+    """在例句中把目標單字加上螢光底線標示（純 HTML 跳脫安全版）。"""
+    sent = str(sentence or "").strip()
+    w = str(word or "").strip()
+    if not sent or not w:
+        return html.escape(sent)
+    parts = [p for p in re.findall(r"[A-Za-z]+(?:'[A-Za-z]+)?", w) if len(p) >= 2]
+    if not parts:
+        return html.escape(sent)
+    pat = re.compile(r"\b" + r"\s+".join(_word_variant_pattern(p) for p in parts) + r"\b", re.IGNORECASE)
+    out, last = [], 0
+    for m in pat.finditer(sent):
+        out.append(html.escape(sent[last:m.start()]))
+        out.append(f"<span class='spk-kw'>{html.escape(m.group(0))}</span>")
+        last = m.end()
+    out.append(html.escape(sent[last:]))
+    return "".join(out)
+
+
+def render_speaking_stage(card_id, speak_text, variants, accent_lang, auto_speak, auto_listen, stats_key, body_html):
+    """在索引筆記卡內渲染『先念一次示範 ＋ 說完馬上評分』互動區。"""
+    t_attr = html.escape(speak_text, quote=True)
+    v_attr = html.escape(json.dumps(variants, ensure_ascii=False), quote=True)
+    cid_attr = html.escape(card_id, quote=True)
+    sk_attr = html.escape(stats_key, quote=True)
+    init_status = "🎧 準備先念一次給你聽…" if auto_speak else "🎧 點「🎧 先聽再念」或「🔊 再聽一次」先聽示範，再開口跟讀！"
+    st.markdown(
+        f'<div id="spk-root" class="spk-root"'
+        f' data-card-id="{cid_attr}"'
+        f' data-speak-text="{t_attr}"'
+        f' data-variants="{v_attr}"'
+        f' data-accent="{html.escape(accent_lang, quote=True)}"'
+        f' data-auto-speak="{"1" if auto_speak else "0"}"'
+        f' data-auto-listen="{"1" if auto_listen else "0"}"'
+        f' data-stats-key="{sk_attr}">'
+        f'  <div class="spk-stats"></div>'
+        f'  {body_html}'
+        f'  <div class="spk-status"><span class="spk-dot"></span><span>{html.escape(init_status)}</span></div>'
+        f'  <div class="spk-controls">'
+        f'    <button type="button" class="spk-btn spk-btn-primary" data-spk-act="combo">🎧 先聽一次 → 自動跟讀</button>'
+        f'    <button type="button" class="spk-btn spk-btn-mic" data-spk-act="mic">🎙️ 直接開念</button>'
+        f'    <button type="button" class="spk-btn" data-spk-act="listen">🔊 再聽一次</button>'
+        f'    <button type="button" class="spk-btn" data-spk-act="slow">🐢 慢速聽</button>'
+        f'  </div>'
+        f'  <div class="spk-unsupported" style="display:none;">'
+        f'    ⚠️ 目前使用的瀏覽器不支援即時語音辨識。建議改用 <b>Chrome、Edge 或 Safari</b> 開啟本頁，即可體驗「說完馬上評分」（示範發音仍可正常收聽）。'
+        f'  </div>'
+        f'  <div class="spk-interim">'
+        f'    <div class="spk-interim-lbl">🔴 即時辨識中（說完自動評分）</div>'
+        f'    <div class="spk-interim-text"></div>'
+        f'  </div>'
+        f'  <div class="spk-result"></div>'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
+    speaking_mount_card(card_id)
 
 
 # ---------------------------------------------------------------------
@@ -763,6 +1930,13 @@ def _format_last_pos(prog):
         scope = g.get("s", ALL_SEM) + (f" > {g['u']}" if g.get("s") != ALL_SEM and g.get("u") not in ("", ALL_UNIT) else "")
         state_lbl = "已完賽" if g.get("fin") else f"第 {int(g.get('i', 0)) + 1} 題"
         return f"{g.get('lv', lv)} · {scope}（拼字王 {state_lbl}）"
+    if m == "我愛念英文" and isinstance(prog.get("s"), dict):
+        s = prog["s"]
+        sm = SPEAK_MODES[s["md"]] if isinstance(s.get("md"), int) and 0 <= s["md"] < len(SPEAK_MODES) else "單字跟讀"
+        if sm == "自由練習":
+            return f"{s.get('lv', lv)} · 我愛念英文（自由練習）"
+        scope = s.get("s", ALL_SEM) + (f" > {s['u']}" if s.get("s") != ALL_SEM and s.get("u") not in ("", ALL_UNIT) else "")
+        return f"{s.get('lv', lv)} · {scope}（{sm} 第 {int(s.get('i', 0)) + 1} 題）"
     return f"{lv} · {m}".strip(" ·") or "尚未開始"
 
 
@@ -772,15 +1946,18 @@ def _clear_session_learning_state():
         "flash_sig", "flash_queue", "flash_seed", "flash_base_count", "flashcard_index", "flash_revealed",
         "game_key", "game_seed", "game_queue", "game_is_retry", "game_index",
         "wrong_answers", "is_finished", "last_feedback", "ex_submitted",
-        "_pending_flash_restore", "_pending_game_restore",
+        "speak_sig", "speak_queue", "speak_seed", "speak_base_count", "speak_index",
+        "speak_mode_sel", "speak_order", "speak_accent", "speak_auto_play", "speak_auto_mic",
+        "speak_hide_def", "speak_custom_text", "speak_custom_active", "speak_custom_ver",
+        "_pending_flash_restore", "_pending_game_restore", "_pending_speak_restore",
         "menu_sel", "level_sel", "_last_menu_sel", "_last_level_sel",
         "flash_order", "flash_hide", "game_mode_sel", "ex_nonce",
         "_user_pin_hash", "_user_remember",
     ):
         st.session_state.pop(_k, None)
     for _lv in LEVELS:
-        for _pf in ("_f_applied_", "_g_applied_", "_e_applied_",
-                    "flash_sem_", "flash_unit_", "game_sem_", "game_unit_", "ex_type_"):
+        for _pf in ("_f_applied_", "_g_applied_", "_e_applied_", "_s_applied_",
+                    "flash_sem_", "flash_unit_", "game_sem_", "game_unit_", "speak_sem_", "speak_unit_", "ex_type_"):
             st.session_state.pop(f"{_pf}{_lv}", None)
 
 
@@ -1138,8 +2315,10 @@ if ((prev_menu and prev_menu != main_menu) or (prev_level and prev_level != sele
     if not flush_user_profile(force=True):
         st.session_state["_warn"] = "進度同步失敗（網路或 Google 限速），資料仍暫存在本機，稍後會自動重試。"
 
-if main_menu in ("背誦單字", "我是拼字王"):
+if main_menu in ("背誦單字", "我是拼字王", "我愛念英文"):
     speech_init()
+if main_menu == "我愛念英文":
+    speaking_init()
 
 current_sheet_name = selected_level
 
@@ -1821,7 +3000,7 @@ def render_batch_preview():
 # ---------------------------------------------------------------------
 def student_manager():
     if not ADMIN_PASSWORD:
-        st.info("💡 提示：目前尚未設定 `admin_password`，所有使用者都能看到管理頁籤。建議到 Streamlit Secrets 新增一行 `admin_password = \"你的管理密碼\"`，之後一般學生就只會看到「背誦單字」與「拼字王」。")
+        st.info("💡 提示：目前尚未設定 `admin_password`，所有使用者都能看到管理頁籤。建議到 Streamlit Secrets 新增一行 `admin_password = \"你的管理密碼\"`，之後一般學生就只會看到「背誦單字」、「拼字王」與「我愛念英文」。")
 
     try:
         vals = _ensure_user_sheet(user_ws)
@@ -3031,6 +4210,348 @@ elif main_menu == "我是拼字王":
 
                     _record_game_prog()
 
+# =====================================================================
+# 我愛念英文（先念一次給學生聽 ＋ 說完馬上評分）
+# =====================================================================
+elif main_menu == "我愛念英文":
+    saved_s = st.session_state.get("_prog_store", {}).get("s")
+    if saved_s and saved_s.get("lv") == selected_level and not st.session_state.get(f"_s_applied_{selected_level}"):
+        st.session_state[f"_s_applied_{selected_level}"] = True
+        mdi = saved_s.get("md")
+        if isinstance(mdi, int) and 0 <= mdi < len(SPEAK_MODES):
+            st.session_state["speak_mode_sel"] = SPEAK_MODES[mdi]
+        if saved_s.get("s"):
+            st.session_state[f"speak_sem_{selected_level}"] = saved_s["s"]
+        if saved_s.get("u"):
+            st.session_state[f"speak_unit_{selected_level}"] = saved_s["u"]
+        oi = saved_s.get("o")
+        if isinstance(oi, int) and 0 <= oi < len(FLASH_ORDERS):
+            st.session_state["speak_order"] = FLASH_ORDERS[oi]
+        st.session_state["_pending_speak_restore"] = saved_s
+
+    _clamp_state("speak_mode_sel", SPEAK_MODES)
+    speak_mode = st.radio("練習模式：", SPEAK_MODES, horizontal=True, key="speak_mode_sel")
+
+    sc1, sc2, sc3 = st.columns([1.4, 1.1, 1.1])
+    with sc1:
+        _clamp_state("speak_accent", SPEAK_ACCENTS)
+        speak_accent = st.radio("發音口音：", SPEAK_ACCENTS, horizontal=True, key="speak_accent")
+    with sc2:
+        auto_play = st.checkbox("進題先念一次給學生聽", value=True, key="speak_auto_play")
+    with sc3:
+        auto_mic = st.checkbox("聽完示範自動開麥跟讀", value=False, key="speak_auto_mic")
+
+    accent_lang = SPEAK_ACCENT_LANG.get(speak_accent, "en-US")
+    stats_key = f"vspk_stats_{current_user}_{selected_level}"
+
+    if speak_mode == "自由練習":
+        st.caption("輸入或貼上任何想練習的英文單字或句子，點「載入並先聽一次」即可示範發音、說完馬上評分！")
+        _samples = {
+            "國中部": [
+                "Practice makes perfect.",
+                "I enjoy reading English stories every morning.",
+                "Could you please speak a little more slowly?",
+            ],
+            "高中部": [
+                "Consistency is the key to mastering a new language.",
+                "Although the challenge seemed difficult, she never gave up.",
+                "Good communication helps people understand each other better.",
+            ],
+            "TOEIC": [
+                "Please let me know if you need any further assistance.",
+                "The meeting has been rescheduled to next Thursday afternoon.",
+                "Thank you for taking the time to review our proposal.",
+            ],
+        }.get(selected_level, [
+            "Practice makes perfect.",
+            "I enjoy reading English every day.",
+            "Could you please repeat that sentence?",
+        ])
+
+        if "speak_custom_text" not in st.session_state:
+            st.session_state["speak_custom_text"] = _samples[0]
+        if "speak_custom_active" not in st.session_state:
+            st.session_state["speak_custom_active"] = _samples[0]
+
+        _scols = st.columns(len(_samples))
+        for _si, _stxt in enumerate(_samples):
+            if _scols[_si].button(f"範例 {_si + 1}", key=f"spk_sample_{_si}", **W_BTN, help=_stxt):
+                st.session_state["speak_custom_text"] = _stxt
+                st.session_state["speak_custom_active"] = _stxt
+                st.session_state["speak_custom_ver"] = st.session_state.get("speak_custom_ver", 0) + 1
+                st.rerun()
+
+        with st.form("speak_custom_form"):
+            _custom_in = st.text_area(
+                "輸入要練習的英文：",
+                value=st.session_state.get("speak_custom_text", ""),
+                height=86,
+                placeholder="例如：Practice makes perfect.",
+            )
+            _custom_go = st.form_submit_button("🎧 載入並先聽一次", type="primary", **W_FORM)
+        if _custom_go:
+            _cleaned = (_custom_in or "").strip()
+            if _cleaned:
+                st.session_state["speak_custom_text"] = _cleaned
+                st.session_state["speak_custom_active"] = _cleaned
+                st.session_state["speak_custom_ver"] = st.session_state.get("speak_custom_ver", 0) + 1
+                st.rerun()
+            else:
+                st.warning("請先輸入英文單字或句子。")
+
+        _active_raw = st.session_state.get("speak_custom_active", "").strip()
+        if _active_raw:
+            _is_sent = len(_active_raw.split()) > 2
+            _target_tts, _variants = clean_speak_target(_active_raw, is_sentence=_is_sent)
+            if not _target_tts:
+                st.warning("沒有偵測到英文內容，請輸入英文單字或句子。")
+            else:
+                _cver = st.session_state.get("speak_custom_ver", 0)
+                _cid = f"spk_custom|{current_user}|{_cver}|{accent_lang}|{hashlib.md5(_target_tts.encode()).hexdigest()[:10]}"
+                with st.container(border=True):
+                    st.markdown(
+                        "<div class='fc-head'>"
+                        "  <div class='fc-meta'>"
+                        "    <span>自由練習模式</span>"
+                        f"    <span>{esc(speak_accent)}</span>"
+                        "  </div>"
+                        "</div>",
+                        unsafe_allow_html=True,
+                    )
+                    _body = (
+                        f"<div class='spk-target-sent'>{esc(_target_tts)}</div>"
+                        if _is_sent else
+                        f"<div class='fc-word' style='margin:6px 0;'>{esc(_target_tts)}</div>"
+                    )
+                    render_speaking_stage(
+                        card_id=_cid,
+                        speak_text=_target_tts,
+                        variants=_variants,
+                        accent_lang=accent_lang,
+                        auto_speak=auto_play,
+                        auto_listen=auto_mic,
+                        stats_key=stats_key,
+                        body_html=_body,
+                    )
+        st.session_state.setdefault("_prog_store", {})["s"] = {
+            "lv": selected_level, "md": SPEAK_MODES.index(speak_mode),
+        }
+    elif df_vocab.empty:
+        st.warning("目前雲端沒有單字！你也可以先切換到上方的「自由練習」自行輸入英文練習。")
+    else:
+        sel_sem_spk, sel_unit_spk = scope_picker(df_vocab, "speak", "選擇學期/篇章：", "選擇單元/課次：")
+
+        so1, so2 = st.columns(2)
+        with so1:
+            _clamp_state("speak_order", FLASH_ORDERS)
+            speak_order = st.radio("出題順序：", FLASH_ORDERS, horizontal=True, key="speak_order")
+        with so2:
+            hide_def = st.checkbox("先隱藏中文釋義", value=False, key="speak_hide_def")
+
+        df_filtered_spk = scoped(df_vocab, sel_sem_spk, sel_unit_spk)
+
+        if df_filtered_spk.empty:
+            st.info("這個範圍沒有單字。")
+        else:
+            is_sent_mode = (speak_mode == "例句跟讀")
+            spk_sig = (
+                f"{current_user}|{selected_level}|{speak_mode}|{sel_sem_spk}|{sel_unit_spk}|"
+                f"{speak_order}|{len(df_filtered_spk)}|{st.session_state.get('data_ver', 0)}|{st.session_state.get('srs_ver', 0)}"
+            )
+            if st.session_state.get("speak_sig") != spk_sig:
+                rest_s = st.session_state.pop("_pending_speak_restore", None)
+                match_s = (
+                    isinstance(rest_s, dict)
+                    and rest_s.get("lv") == selected_level
+                    and rest_s.get("md") == SPEAK_MODES.index(speak_mode)
+                    and rest_s.get("s") == sel_sem_spk
+                    and rest_s.get("u") == sel_unit_spk
+                    and rest_s.get("o") == FLASH_ORDERS.index(speak_order)
+                )
+                seed_s = int(rest_s["sd"]) if (match_s and isinstance(rest_s.get("sd"), int)) else random.randint(100000, 999999)
+                q_s = build_flash_queue(df_filtered_spk, speak_order, seed=seed_s)
+                if is_sent_mode and q_s:
+                    with st.spinner("載入本範圍例句…"):
+                        longs_s, lerr_s = fetch_long_text(
+                            active_worksheet,
+                            {str(d["id"]): (d["word"], int(d["_row"])) for d in q_s},
+                        )
+                    if lerr_s:
+                        st.error(f"讀取例句失敗：{lerr_s}")
+                        st.stop()
+                    for d in q_s:
+                        d.update(longs_s.get(str(d["id"]), {}))
+                        d["_long"] = True
+                    q_s = [d for d in q_s if str(d.get("basic_sentence", "")).strip()]
+
+                start_s = 0
+                if match_s and q_s:
+                    saved_i = int(rest_s.get("i", 0)) if isinstance(rest_s.get("i"), int) else 0
+                    saved_wk = str(rest_s.get("wk", ""))
+                    if 0 <= saved_i < len(q_s) and (not saved_wk or srs_key(q_s[saved_i]["word"], q_s[saved_i]["part_of_speech"]) == saved_wk):
+                        start_s = saved_i
+                    elif saved_wk:
+                        found_s = next((k for k, d in enumerate(q_s) if srs_key(d["word"], d["part_of_speech"]) == saved_wk), None)
+                        start_s = found_s if found_s is not None else (saved_i % len(q_s))
+                    else:
+                        start_s = saved_i % len(q_s)
+                    by_wk_s = {srs_key(d["word"], d["part_of_speech"]): d for d in q_s}
+                    for offset, wk_r in enumerate((rest_s.get("rt") or [])[:10]):
+                        base_r = by_wk_s.get(str(wk_r))
+                        if base_r:
+                            q_s.insert(min(start_s + 2 + offset, len(q_s)), {**base_r, "_retry": True})
+
+                st.session_state.speak_sig = spk_sig
+                st.session_state.speak_seed = seed_s
+                st.session_state.speak_queue = q_s
+                st.session_state.speak_base_count = len(q_s)
+                st.session_state.speak_index = start_s
+
+            s_queue = st.session_state.get("speak_queue", [])
+            if not s_queue:
+                if is_sent_mode:
+                    st.info("這個範圍的單字還沒有填入「真實例句」，請先切換成「單字跟讀」或「自由練習」。")
+                else:
+                    st.info("這個範圍沒有單字。")
+            else:
+                s_total = len(s_queue)
+                s_base = max(1, st.session_state.get("speak_base_count", s_total))
+                st.session_state.speak_index = st.session_state.get("speak_index", 0) % s_total
+                cur_si = st.session_state.speak_index
+                s_row = s_queue[cur_si]
+                s_stage = s_row["_stage"]
+
+                if not is_sent_mode and not s_row.get("_long"):
+                    ensure_flash_long(s_queue, cur_si, ahead=6)
+
+                s_unique_stages = {srs_key(r["word"], r["part_of_speech"]): r["_stage"] for r in s_queue}
+                s_mastered = sum(1 for stg in s_unique_stages.values() if stg >= 4)
+                s_unique_total = max(1, len(s_unique_stages))
+
+                def _record_speak_prog(next_idx):
+                    nr = s_queue[next_idx % len(s_queue)]
+                    upcoming_rt = [srs_key(r["word"], r["part_of_speech"]) for r in s_queue[next_idx + 1:] if r.get("_retry")][:10]
+                    st.session_state.setdefault("_prog_store", {})["s"] = {
+                        "lv": selected_level,
+                        "md": SPEAK_MODES.index(speak_mode),
+                        "s": sel_sem_spk,
+                        "u": sel_unit_spk,
+                        "o": FLASH_ORDERS.index(speak_order),
+                        "sd": int(st.session_state.get("speak_seed", 0)),
+                        "i": int(next_idx % len(s_queue)),
+                        "wk": srs_key(nr["word"], nr["part_of_speech"]),
+                        "rt": upcoming_rt,
+                    }
+                    st.session_state["_prog_store"]["m"] = main_menu
+                    st.session_state["_prog_store"]["l"] = selected_level
+
+                def speak_move(step):
+                    nxt = (st.session_state.speak_index + step) % len(s_queue)
+                    st.session_state.speak_index = nxt
+                    _record_speak_prog(nxt)
+                    st.session_state["_user_dirty"] = True
+
+                def speak_mark(new_stage):
+                    set_user_stage(current_sheet_name, s_row, new_stage)
+                    wk_cur = srs_key(s_row["word"], s_row["part_of_speech"])
+                    for r in s_queue:
+                        if srs_key(r["word"], r["part_of_speech"]) == wk_cur:
+                            r["_stage"] = new_stage
+                    if new_stage == 0 and len(s_queue) > 1 and len(s_queue) < s_base * 2:
+                        upcoming_wks = {srs_key(r["word"], r["part_of_speech"]) for r in s_queue[cur_si + 1: cur_si + 6]}
+                        if wk_cur not in upcoming_wks:
+                            insert_pos = min(cur_si + 4, len(s_queue))
+                            s_queue.insert(insert_pos, {**s_row, "_retry": True})
+                    speak_move(1)
+                    if (st.session_state.get("_user_dirty_n", 0) >= AUTO_SYNC_EVERY
+                            or cur_si == len(s_queue) - 1):
+                        flush_user_profile(force=True)
+
+                st.progress(s_mastered / s_unique_total, text=f"{display_user} 已熟練（4 顆星以上）{s_mastered} / {s_unique_total}")
+
+                raw_target = s_row.get("basic_sentence", "") if is_sent_mode else s_row.get("word", "")
+                target_tts, target_variants = clean_speak_target(raw_target, is_sentence=is_sent_mode)
+                if not target_tts:
+                    target_tts = str(s_row.get("word", "")).strip()
+                    target_variants = [target_tts]
+
+                card_id = f"spk|{current_user}|{selected_level}|{speak_mode}|{cur_si}|{s_row.get('id', '')}|{accent_lang}"
+
+                with st.container(border=True):
+                    pos_disp = str(s_row.get("part_of_speech", "")).strip().rstrip(".")
+                    pos_html = f"<span class='fc-pos'>{esc(pos_disp)}.</span>" if pos_disp else ""
+                    retry_html = "<span class='fc-retry'>重念</span>" if s_row.get("_retry") else ""
+                    phon = str(s_row.get("phonetic", "")).strip()
+                    phon_html = f"<div class='spk-phonetic'>{esc(phon)}</div>" if phon else ""
+                    unit_disp = str(s_row.get("unit_tag", "")).strip()
+                    unit_html = f" · {esc(unit_disp)}" if unit_disp else ""
+
+                    st.markdown(
+                        f"<div class='fc-head'>"
+                        f"  <div class='fc-meta'>"
+                        f"    <span>No.{cur_si + 1:02d} / {s_total:02d}{retry_html}{unit_html}</span>"
+                        f"    <span class='fc-stars' title='熟練度 {s_stage}/5'>{stage_stars(s_stage)}</span>"
+                        f"  </div>"
+                        f"</div>",
+                        unsafe_allow_html=True,
+                    )
+
+                    if is_sent_mode:
+                        sent_hl = highlight_word_in_sentence(target_tts, s_row.get("word", ""))
+                        sub_lines = []
+                        if not hide_def:
+                            sub_lines.append(
+                                f"<div class='fc-line'><span class='fc-tag'>單字</span>"
+                                f"<b>{esc(s_row['word'])}</b>{pos_html}　{esc(s_row.get('definition', ''))}</div>"
+                            )
+                        body_html = (
+                            f"<div class='spk-target-sent'>{sent_hl}</div>"
+                            + (f"<div class='fc-ruled'>{''.join(sub_lines)}</div>" if sub_lines else "")
+                        )
+                    else:
+                        sub_lines = []
+                        if not hide_def and str(s_row.get("definition", "")).strip():
+                            sub_lines.append(f"<div class='fc-def'><span>{esc(s_row['definition'])}</span></div>")
+                        if str(s_row.get("basic_sentence", "")).strip():
+                            sub_lines.append(
+                                f"<div class='fc-line'><span class='fc-tag'>例句</span>{esc(s_row.get('basic_sentence'))}</div>"
+                            )
+                        body_html = (
+                            f"<div class='fc-word-row'><div class='fc-word'>{esc(s_row['word'])}{pos_html}</div></div>"
+                            f"{phon_html}"
+                            + (f"<div class='fc-ruled'>{''.join(sub_lines)}</div>" if sub_lines else "")
+                        )
+
+                    render_speaking_stage(
+                        card_id=card_id,
+                        speak_text=target_tts,
+                        variants=target_variants,
+                        accent_lang=accent_lang,
+                        auto_speak=auto_play,
+                        auto_listen=auto_mic,
+                        stats_key=stats_key,
+                        body_html=body_html,
+                    )
+
+                with st.container(key="fc_actions"):
+                    k1, k2 = st.columns(2)
+                    if k1.button("↺ 放回再練", key="btn_forget", **W_BTN):
+                        speak_mark(0)
+                        st.rerun()
+                    if k2.button("✓ 念好了，過關", key="btn_know", **W_BTN):
+                        speak_mark(min(s_stage + 1, 5))
+                        st.rerun()
+                    n1, n2 = st.columns(2)
+                    if n1.button("‹ 上一題", key="btn_prev", **W_BTN):
+                        speak_move(-1)
+                        st.rerun()
+                    if n2.button("下一題 ›", key="btn_next", **W_BTN):
+                        speak_move(1)
+                        st.rerun()
+                st.caption("進題會先示範念一次；點「🎧 先聽一次 → 自動跟讀」或「🎙️ 直接開念」說完立刻評分。建議使用 Chrome / Edge / Safari 並允許麥克風權限；電腦快捷鍵：R 再聽一次、空白鍵開麥／停止評分、1 再練、2 過關、←/→ 換題。")
+
+                _record_speak_prog(cur_si)
+
 elif main_menu == "文章管理" and is_admin:
     article_manager()
 
@@ -3090,11 +4611,12 @@ if not is_admin_only:
             with st.spinner("重設並同步中…"):
                 ok = flush_user_profile(force=True)
             for _k in ("flash_sig", "flash_queue", "game_key", "game_queue",
+                       "speak_sig", "speak_queue", "speak_index",
                        "wrong_answers", "is_finished", "last_feedback", "ex_submitted",
-                       "_pending_flash_restore", "_pending_game_restore"):
+                       "_pending_flash_restore", "_pending_game_restore", "_pending_speak_restore"):
                 st.session_state.pop(_k, None)
             for _lv in LEVELS:
-                for _pf in ("_f_applied_", "_g_applied_", "_e_applied_"):
+                for _pf in ("_f_applied_", "_g_applied_", "_e_applied_", "_s_applied_"):
                     st.session_state.pop(f"{_pf}{_lv}", None)
             st.session_state["_flash"] = f"已重設「{current_user}」的進度" + ("與熟練度" if reset_stars else "")
             if not ok:
