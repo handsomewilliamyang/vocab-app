@@ -40,460 +40,591 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
-st.markdown("""
-<style>
-:root {
-  --acc:#4F6FE0; --acc-hover:#3F5BC4; --acc-soft:rgba(79,111,224,.16);
-  --ok:#2FA37A;  --ok-soft:rgba(47,163,122,.15);
-  --warn:#D98A2B; --warn-soft:rgba(217,138,43,.16);
-  --bad:#E0675F; --bad-soft:rgba(224,103,95,.15);
-  --card:rgba(128,128,128,.055);
-  --line:rgba(128,128,128,.34);
-  --rule:rgba(128,128,128,.19);
-  --r:4px; --r-sm:3px;
-}
+def _init_eye_care_state():
+    if "eye_care_mode" not in st.session_state:
+        try:
+            v = st.query_params.get("eye", "")
+            v = v[0] if isinstance(v, list) else str(v or "")
+            st.session_state["eye_care_mode"] = (v == "1")
+        except Exception:
+            st.session_state["eye_care_mode"] = False
 
-/* ---------- 基礎 ---------- */
-.stApp, .stApp button, .stApp input, .stApp textarea {
-  font-family:"PingFang TC","Microsoft JhengHei","Noto Sans TC",system-ui,-apple-system,"Segoe UI",sans-serif; }
-.stApp { font-size:16px; line-height:1.65; }
-.block-container, [data-testid="stMainBlockContainer"] { padding-top:3.2rem; max-width:1040px; }
-hr { margin:1.1rem 0 !important; border:none !important; border-top:1px dashed var(--line) !important; opacity:.8; }
-h1 { font-size:clamp(26px,6.5vw,30px) !important; font-weight:700 !important; line-height:1.4 !important;
-  padding:.2rem 0 .4rem !important; letter-spacing:.02em; }
-h3 { font-size:18px !important; line-height:1.4 !important; }
-[data-testid="stMetricValue"] { font-size:clamp(20px,4.6vw,24px) !important; font-weight:700 !important; line-height:1.4 !important; overflow:visible !important; }
-[data-testid="stMetricLabel"] { font-size:13px !important; opacity:.75; letter-spacing:.04em; }
-[data-testid="stMetricValue"] > div, [data-testid="stMetricLabel"] > div { overflow:visible !important; text-overflow:clip !important; }
+
+_init_eye_care_state()
+EYE_CARE_MODE = bool(st.session_state.get("eye_care_mode", False))
+
+_THEME_VARS = (
+    """
+  /* 風格四・護眼模式（暖炭灰＋琥珀金＋柔霧青綠，去藍光與散光光暈） */
+  --bg:#1C1B19;
+  --bg-grad:radial-gradient(circle at 86% 8%, rgba(111,168,142,.08), transparent 44%),
+            radial-gradient(circle at 12% 88%, rgba(212,163,89,.08), transparent 46%), #1C1B19;
+  --card:#262421;
+  --card-solid:#262421;
+  --card-inset:rgba(221,214,201,.04);
+  --text:#DDD6C9;
+  --muted:#9E978B;
+  --acc:#D4A359; --acc-hover:#BE8E46; --acc-soft:rgba(212,163,89,.17); --acc-btn-text:#1C1B19;
+  --sec:#6FA88E; --sec-soft:rgba(111,168,142,.17);
+  --ok:#6FA88E;  --ok-soft:rgba(111,168,142,.16);
+  --warn:#D4A359; --warn-soft:rgba(212,163,89,.17);
+  --bad:#CF766D; --bad-soft:rgba(207,118,109,.16);
+  --line:rgba(212,163,89,.28);
+  --line-subtle:rgba(158,151,139,.25);
+  --rule:rgba(158,151,139,.15);
+  --card-shadow:0 6px 22px rgba(0,0,0,.32);
+  --btn-glow:none;
+  --card-blur:none;
+  --r:12px; --r-sm:8px;
+"""
+    if EYE_CARE_MODE
+    else """
+  /* 風格四・標準模式（深色霓虹科技風：午夜黑藍＋霧面玻璃＋電光青／極光紫） */
+  --bg:#070B14;
+  --bg-grad:radial-gradient(circle at 88% 6%, rgba(168,85,247,.18), transparent 42%),
+            radial-gradient(circle at 10% 88%, rgba(56,189,248,.16), transparent 44%), #070B14;
+  --card:rgba(17,24,39,.84);
+  --card-solid:#111827;
+  --card-inset:rgba(248,250,252,.04);
+  --text:#F8FAFC;
+  --muted:#94A3B8;
+  --acc:#38BDF8; --acc-hover:#0EA5E9; --acc-soft:rgba(56,189,248,.16); --acc-btn-text:#070B14;
+  --sec:#A855F7; --sec-soft:rgba(168,85,247,.18);
+  --ok:#34D399;  --ok-soft:rgba(52,211,153,.15);
+  --warn:#FBBF24; --warn-soft:rgba(251,191,36,.16);
+  --bad:#FB7185; --bad-soft:rgba(251,113,133,.16);
+  --line:rgba(56,189,248,.34);
+  --line-subtle:rgba(148,163,184,.24);
+  --rule:rgba(56,189,248,.13);
+  --card-shadow:0 10px 30px rgba(0,0,0,.48), 0 0 0 1px rgba(56,189,248,.08);
+  --btn-glow:0 0 14px rgba(56,189,248,.42);
+  --card-blur:blur(12px);
+  --r:12px; --r-sm:8px;
+"""
+)
+
+st.markdown(f"""
+<style>
+:root {{
+{_THEME_VARS}
+}}
+
+/* ---------- 基礎與全域深色科技背景 ---------- */
+html, body, .stApp, [data-testid="stAppViewContainer"] {{
+  background:var(--bg-grad) !important;
+  color:var(--text) !important;
+}}
+[data-testid="stHeader"] {{
+  background:transparent !important;
+}}
+.stApp, .stApp button, .stApp input, .stApp textarea {{
+  font-family:"PingFang TC","Microsoft JhengHei","Noto Sans TC",system-ui,-apple-system,"Segoe UI",sans-serif;
+}}
+.stApp {{ font-size:16px; line-height:1.65; letter-spacing:.02em; }}
+.stApp p, .stApp li, .stApp label, .stApp span {{ color:inherit; }}
+.stApp [data-testid="stCaptionContainer"], .stApp small {{ color:var(--muted) !important; opacity:1 !important; }}
+.block-container, [data-testid="stMainBlockContainer"] {{ padding-top:2.8rem; max-width:1040px; }}
+hr {{ margin:1.1rem 0 !important; border:none !important; border-top:1px solid var(--line-subtle) !important; opacity:.85; }}
+h1 {{
+  font-size:clamp(24px,6vw,30px) !important; font-weight:800 !important; line-height:1.35 !important;
+  padding:.15rem 0 .25rem !important; letter-spacing:.03em; color:var(--text) !important;
+}}
+h2, h3 {{ font-size:18px !important; line-height:1.4 !important; color:var(--text) !important; }}
+[data-testid="stMetricValue"] {{
+  font-size:clamp(20px,4.6vw,24px) !important; font-weight:700 !important; line-height:1.4 !important;
+  overflow:visible !important; color:var(--acc) !important;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}}
+[data-testid="stMetricLabel"] {{ font-size:13px !important; color:var(--muted) !important; letter-spacing:.04em; }}
+[data-testid="stMetricValue"] > div, [data-testid="stMetricLabel"] > div {{ overflow:visible !important; text-overflow:clip !important; }}
 
 /* 收掉隱形 iframe（發音初始化、暱稱記住）佔用的空白縫隙 */
 [data-testid="stElementContainer"]:has(> iframe[height="0"]),
-.element-container:has(> iframe[height="0"]) {
+.element-container:has(> iframe[height="0"]) {{
   display:none !important; height:0 !important; margin:0 !important; padding:0 !important;
-}
+}}
 
-/* ---------- 風格三：日系索引筆記卡（微銳角＋底部兩層疊卡邊緣，淺深色皆適配） ---------- */
-[data-testid="stVerticalBlockBorderWrapper"] {
+/* ---------- 風格四：深色霓虹科技毛玻璃卡片（護眼模式自動轉暖炭灰無眩光） ---------- */
+[data-testid="stVerticalBlockBorderWrapper"] {{
   position:relative !important;
   overflow:visible !important;
   border-radius:var(--r) !important;
   border:1px solid var(--line) !important;
-  border-top:3px solid var(--acc) !important;
+  border-top:2px solid var(--acc) !important;
   background:var(--card) !important;
+  backdrop-filter:var(--card-blur) !important;
+  -webkit-backdrop-filter:var(--card-blur) !important;
   padding:20px 22px !important;
   margin-bottom:16px !important;
-  box-shadow:0 2px 10px rgba(0,0,0,.05) !important;
-}
-[data-testid="stVerticalBlockBorderWrapper"]::after,
-[data-testid="stVerticalBlockBorderWrapper"]::before {
-  content:""; position:absolute; pointer-events:none;
-  border:1px solid var(--line); border-top:none; border-radius:0 0 3px 3px;
-}
-[data-testid="stVerticalBlockBorderWrapper"]::after {
-  top:100%; left:6px; right:6px; height:5px; background:var(--card);
-}
-[data-testid="stVerticalBlockBorderWrapper"]::before {
-  top:calc(100% + 5px); left:13px; right:13px; height:5px; background:rgba(128,128,128,.03);
-}
-[data-testid="stVerticalBlockBorderWrapper"] [data-testid="stVerticalBlockBorderWrapper"] {
-  border-top:1px dashed var(--line) !important;
+  box-shadow:var(--card-shadow) !important;
+}}
+[data-testid="stVerticalBlockBorderWrapper"] [data-testid="stVerticalBlockBorderWrapper"] {{
+  border-top:1px solid var(--line-subtle) !important;
   box-shadow:none !important;
-  background:transparent !important;
+  background:var(--card-inset) !important;
+  backdrop-filter:none !important;
   padding:14px !important;
   margin-bottom:0 !important;
-}
-[data-testid="stVerticalBlockBorderWrapper"] [data-testid="stVerticalBlockBorderWrapper"]::after,
-[data-testid="stVerticalBlockBorderWrapper"] [data-testid="stVerticalBlockBorderWrapper"]::before {
-  display:none !important;
-}
-[data-testid="stMetric"] {
+}}
+[data-testid="stMetric"] {{
   border-radius:var(--r) !important;
   border:1px solid var(--line) !important;
   border-left:4px solid var(--acc) !important;
   background:var(--card) !important;
   padding:12px 16px;
-}
-[data-testid="stExpander"], div[data-testid="stForm"], div[data-testid="stAlert"] {
-  border-radius:var(--r) !important; border-color:var(--line) !important; }
+}}
+[data-testid="stExpander"], div[data-testid="stForm"], div[data-testid="stAlert"] {{
+  border-radius:var(--r) !important;
+  border-color:var(--line-subtle) !important;
+  background:var(--card) !important;
+}}
+[data-testid="stProgressBar"] > div > div {{ background-color:var(--acc) !important; }}
 
-/* ---------- 使用者與維護者狀態標籤 ---------- */
-.user-pill {
+/* ---------- 頂部護眼切換鈕與使用者狀態標籤 ---------- */
+.st-key-btn_eye_toggle button {{
+  min-height:38px !important;
+  border-radius:999px !important;
+  border:1px solid var(--sec) !important;
+  background:var(--sec-soft) !important;
+  color:var(--text) !important;
+  font-size:13px !important;
+  font-weight:700 !important;
+  letter-spacing:.03em;
+  white-space:nowrap;
+}}
+.st-key-btn_eye_toggle button p {{ color:var(--text) !important; font-weight:700 !important; }}
+.st-key-btn_eye_toggle button:hover {{
+  border-color:var(--acc) !important;
+  background:var(--acc-soft) !important;
+  color:var(--acc) !important;
+}}
+.st-key-btn_eye_toggle button:hover p {{ color:var(--acc) !important; }}
+
+.user-pill {{
   display:inline-flex; align-items:center; gap:6px;
-  padding:4px 11px; border-radius:3px;
-  border:1.5px dashed var(--acc); background:var(--acc-soft);
+  padding:4px 12px; border-radius:999px;
+  border:1px solid var(--line); background:var(--acc-soft); color:var(--text);
   font-size:13px; font-weight:700; letter-spacing:.03em;
-}
-.admin-pill {
+}}
+.admin-pill {{
   display:inline-flex; align-items:center; gap:4px; margin-left:6px;
-  padding:3px 8px; border-radius:3px;
-  border:1px solid var(--ok); background:var(--ok-soft); color:var(--ok);
+  padding:3px 9px; border-radius:999px;
+  border:1px solid var(--sec); background:var(--sec-soft); color:var(--text);
   font-size:12px; font-weight:700;
-}
-.user-dot { width:7px; height:7px; border-radius:50%; background:var(--ok); display:inline-block; }
-.user-dot.dirty { background:var(--bad); }
+}}
+.user-dot {{ width:7px; height:7px; border-radius:50%; background:var(--ok); display:inline-block; }}
+.user-dot.dirty {{ background:var(--bad); }}
 
-/* ---------- 按鈕（紙卡／印章手感） ---------- */
-.stButton button, .stFormSubmitButton button, .stDownloadButton button {
+/* ---------- 按鈕（科技霓虹發光／護眼暖金手感） ---------- */
+.stButton button, .stFormSubmitButton button, .stDownloadButton button {{
   border-radius:var(--r-sm) !important; min-height:44px; font-weight:600; letter-spacing:.03em;
-  transition:border-color .15s, background .15s, color .15s, transform .08s; }
-.stButton button:active, .stFormSubmitButton button:active { transform:translateY(1px); }
-.stButton button:not([kind="primary"]), .stDownloadButton button { border:1px solid var(--line); }
-.stButton button:not([kind="primary"]):hover, .stDownloadButton button:hover {
-  border-color:var(--acc); color:var(--acc); background:var(--acc-soft); }
-/* 主要按鈕統一用主色 */
+  transition:border-color .15s, background .15s, color .15s, box-shadow .15s, transform .08s;
+}}
+.stButton button:active, .stFormSubmitButton button:active {{ transform:translateY(1px); }}
+.stButton button:not([kind="primary"]), .stDownloadButton button {{
+  border:1px solid var(--line-subtle); background:var(--card-solid); color:var(--text);
+}}
+.stButton button:not([kind="primary"]) p, .stDownloadButton button p {{ color:var(--text); }}
+.stButton button:not([kind="primary"]):hover, .stDownloadButton button:hover {{
+  border-color:var(--acc); color:var(--acc); background:var(--acc-soft);
+}}
+.stButton button:not([kind="primary"]):hover p, .stDownloadButton button:hover p {{ color:var(--acc); }}
+
+/* 主要按鈕：高對比深字配電光青／護眼琥珀金 */
 .stButton button[kind="primary"], .stFormSubmitButton button[kind="primary"],
-[data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primaryFormSubmit"] {
-  background:var(--acc) !important; border:1px solid var(--acc) !important; color:#fff !important; }
+[data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primaryFormSubmit"] {{
+  background:var(--acc) !important; border:1px solid var(--acc) !important;
+  color:var(--acc-btn-text) !important; box-shadow:var(--btn-glow) !important;
+}}
 .stButton button[kind="primary"] p, .stFormSubmitButton button[kind="primary"] p,
-[data-testid="stBaseButton-primary"] p, [data-testid="stBaseButton-primaryFormSubmit"] p { color:#fff !important; }
+[data-testid="stBaseButton-primary"] p, [data-testid="stBaseButton-primaryFormSubmit"] p {{
+  color:var(--acc-btn-text) !important; font-weight:700 !important;
+}}
 .stButton button[kind="primary"]:hover, .stFormSubmitButton button[kind="primary"]:hover,
-[data-testid="stBaseButton-primary"]:hover, [data-testid="stBaseButton-primaryFormSubmit"]:hover {
-  background:var(--acc-hover) !important; border-color:var(--acc-hover) !important; }
-.stButton button:focus-visible, .stFormSubmitButton button:focus-visible { outline:none !important; box-shadow:0 0 0 3px var(--acc-soft) !important; }
+[data-testid="stBaseButton-primary"]:hover, [data-testid="stBaseButton-primaryFormSubmit"]:hover {{
+  background:var(--acc-hover) !important; border-color:var(--acc-hover) !important;
+}}
+.stButton button:focus-visible, .stFormSubmitButton button:focus-visible {{
+  outline:none !important; box-shadow:0 0 0 3px var(--acc-soft) !important;
+}}
 
-/* 背誦：印章風「放回重背」（虛線紅框）／「蓋章通過」（內縮虛線雙框綠章）／前後翻卡 */
-.st-key-btn_know button {
-  min-height:54px; font-size:16px; letter-spacing:.05em; white-space:nowrap;
-  background:var(--ok-soft) !important; border:2px solid var(--ok) !important; color:var(--ok) !important;
-  outline:1px dashed var(--ok); outline-offset:-5px;
-}
-.st-key-btn_know button p { color:var(--ok) !important; font-weight:700; }
-.st-key-btn_know button:hover { background:var(--ok) !important; color:#fff !important; outline-color:rgba(255,255,255,.65); }
-.st-key-btn_know button:hover p { color:#fff !important; }
+/* 背誦與口說王底部動作鍵 */
+.st-key-btn_know button {{
+  min-height:52px; font-size:16px; letter-spacing:.04em; white-space:nowrap;
+  background:var(--ok-soft) !important; border:1.5px solid var(--ok) !important; color:var(--ok) !important;
+}}
+.st-key-btn_know button p {{ color:var(--ok) !important; font-weight:700; }}
+.st-key-btn_know button:hover {{ background:var(--ok) !important; color:var(--acc-btn-text) !important; }}
+.st-key-btn_know button:hover p {{ color:var(--acc-btn-text) !important; }}
 
-.st-key-btn_forget button {
-  min-height:54px; font-size:16px; letter-spacing:.05em; white-space:nowrap;
-  background:transparent !important; border:1.5px dashed var(--bad) !important; color:var(--bad) !important;
-}
-.st-key-btn_forget button p { color:var(--bad) !important; font-weight:700; }
-.st-key-btn_forget button:hover { background:var(--bad-soft) !important; }
+.st-key-btn_forget button {{
+  min-height:52px; font-size:16px; letter-spacing:.04em; white-space:nowrap;
+  background:var(--bad-soft) !important; border:1.5px solid var(--bad) !important; color:var(--bad) !important;
+}}
+.st-key-btn_forget button p {{ color:var(--bad) !important; font-weight:700; }}
+.st-key-btn_forget button:hover {{ background:var(--bad) !important; color:#fff !important; }}
+.st-key-btn_forget button:hover p {{ color:#fff !important; }}
 
 .st-key-btn_prev button, .st-key-btn_next button,
 .st-key-btn_sync_now button, .st-key-btn_switch_user button,
-.st-key-btn_reset_prog button, .st-key-btn_admin_logout button {
-  background:transparent !important; border:1px dashed var(--line) !important; opacity:.86; font-size:13px; min-height:34px; }
-.st-key-btn_prev button, .st-key-btn_next button { border-color:transparent !important; }
+.st-key-btn_reset_prog button, .st-key-btn_admin_logout button {{
+  background:var(--card-inset) !important; border:1px solid var(--line-subtle) !important;
+  color:var(--muted) !important; font-size:13px; min-height:36px;
+}}
+.st-key-btn_prev button p, .st-key-btn_next button p,
+.st-key-btn_sync_now button p, .st-key-btn_switch_user button p,
+.st-key-btn_reset_prog button p, .st-key-btn_admin_logout button p {{ color:var(--muted) !important; }}
 .st-key-btn_prev button:hover, .st-key-btn_next button:hover,
 .st-key-btn_sync_now button:hover, .st-key-btn_switch_user button:hover,
-.st-key-btn_reset_prog button:hover, .st-key-btn_admin_logout button:hover {
-  border-color:var(--acc) !important; background:var(--acc-soft) !important; color:var(--acc) !important; opacity:1; }
+.st-key-btn_reset_prog button:hover, .st-key-btn_admin_logout button:hover {{
+  border-color:var(--acc) !important; background:var(--acc-soft) !important; color:var(--acc) !important;
+}}
+.st-key-btn_prev button:hover p, .st-key-btn_next button:hover p,
+.st-key-btn_sync_now button:hover p, .st-key-btn_switch_user button:hover p,
+.st-key-btn_reset_prog button:hover p, .st-key-btn_admin_logout button:hover p {{ color:var(--acc) !important; }}
 
 /* 手機維持並排 */
+.st-key-app_hdr [data-testid="stHorizontalBlock"],
 .st-key-fc_actions [data-testid="stHorizontalBlock"],
 .st-key-user_bar [data-testid="stHorizontalBlock"],
-[class*="st-key-quiz_form"] [data-testid="stHorizontalBlock"] {
-  flex-direction:row !important; flex-wrap:nowrap !important; gap:.55rem !important; align-items:center; }
+[class*="st-key-quiz_form"] [data-testid="stHorizontalBlock"] {{
+  flex-direction:row !important; flex-wrap:nowrap !important; gap:.55rem !important; align-items:center;
+}}
+.st-key-app_hdr [data-testid="stColumn"], .st-key-app_hdr [data-testid="column"],
 .st-key-fc_actions [data-testid="stColumn"], .st-key-fc_actions [data-testid="column"],
 .st-key-user_bar [data-testid="stColumn"], .st-key-user_bar [data-testid="column"],
-[class*="st-key-quiz_form"] [data-testid="stColumn"], [class*="st-key-quiz_form"] [data-testid="column"] { min-width:0 !important; }
+[class*="st-key-quiz_form"] [data-testid="stColumn"], [class*="st-key-quiz_form"] [data-testid="column"] {{ min-width:0 !important; }}
 
-/* ---------- 輸入框 ---------- */
-.stTextInput input, .stTextArea textarea, [data-baseweb="select"] > div { border-radius:var(--r-sm) !important; line-height:1.5 !important; }
-div[data-baseweb="input"]:focus-within, div[data-baseweb="textarea"]:focus-within, [data-baseweb="select"]:focus-within > div {
-  border-color:var(--acc) !important; box-shadow:0 0 0 3px var(--acc-soft); }
+/* ---------- 輸入框與選單 ---------- */
+.stTextInput input, .stTextArea textarea, [data-baseweb="select"] > div {{
+  border-radius:var(--r-sm) !important; line-height:1.5 !important;
+  background-color:var(--card-solid) !important; color:var(--text) !important;
+  border-color:var(--line-subtle) !important;
+}}
+div[data-baseweb="input"]:focus-within, div[data-baseweb="textarea"]:focus-within, [data-baseweb="select"]:focus-within > div {{
+  border-color:var(--acc) !important; box-shadow:0 0 0 3px var(--acc-soft) !important;
+}}
+[data-baseweb="popover"] ul, [data-baseweb="menu"] {{
+  background-color:var(--card-solid) !important; color:var(--text) !important;
+}}
 
-/* ---------- 頂部選單（索引標籤頁感） ---------- */
-.st-key-menu_sel, .st-key-level_sel { overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
-.st-key-menu_sel::-webkit-scrollbar, .st-key-level_sel::-webkit-scrollbar { display:none; }
-.st-key-menu_sel > div, .st-key-level_sel > div { min-width:max-content; }
-.st-key-menu_sel button { min-height:44px; white-space:nowrap; font-weight:600; border-radius:var(--r-sm) !important; }
-.st-key-level_sel button { min-height:34px; font-size:13px !important; white-space:nowrap; opacity:.92; border-radius:var(--r-sm) !important; }
+/* ---------- 頂部選單（科技膠囊分頁） ---------- */
+.st-key-menu_sel, .st-key-level_sel {{ overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; }}
+.st-key-menu_sel::-webkit-scrollbar, .st-key-level_sel::-webkit-scrollbar {{ display:none; }}
+.st-key-menu_sel > div, .st-key-level_sel > div {{ min-width:max-content; }}
+.st-key-menu_sel button {{ min-height:44px; white-space:nowrap; font-weight:700; border-radius:var(--r-sm) !important; }}
+.st-key-level_sel button {{ min-height:34px; font-size:13px !important; white-space:nowrap; opacity:.92; border-radius:var(--r-sm) !important; }}
+.st-key-menu_sel button[aria-pressed="true"], .st-key-level_sel button[aria-pressed="true"] {{
+  background:var(--acc) !important; color:var(--acc-btn-text) !important;
+  border-color:var(--acc) !important; box-shadow:var(--btn-glow) !important;
+}}
+.st-key-menu_sel button[aria-pressed="true"] p, .st-key-level_sel button[aria-pressed="true"] p {{
+  color:var(--acc-btn-text) !important; font-weight:700 !important;
+}}
 
-/* ---------- 索引筆記卡內部結構 ---------- */
-.fc-head {
+/* ---------- 單字卡內部結構（科技儀表質感） ---------- */
+.fc-head {{
   padding-bottom:12px;
-  border-bottom:2px solid var(--acc);
-  margin-bottom:4px;
-}
-.fc-meta {
+  border-bottom:1px solid var(--line);
+  margin-bottom:6px;
+}}
+.fc-meta {{
   display:flex; justify-content:space-between; align-items:center;
-  font-size:13px; opacity:.8; letter-spacing:.04em; margin-bottom:6px;
-}
-.fc-retry {
-  display:inline-block; margin-left:8px; padding:0 6px; border-radius:3px;
+  font-size:13px; color:var(--muted); letter-spacing:.05em; margin-bottom:6px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}}
+.fc-retry {{
+  display:inline-block; margin-left:8px; padding:1px 7px; border-radius:999px;
   font-size:11px; font-weight:700; color:var(--bad);
-  border:1px dashed var(--bad); background:var(--bad-soft);
-}
-.fc-stars { letter-spacing:2px; font-size:14px; }
-.fc-stars .on { color:var(--acc); }
-.fc-stars .off { opacity:.32; }
+  border:1px solid var(--bad); background:var(--bad-soft);
+}}
+.fc-stars {{ letter-spacing:2px; font-size:14px; }}
+.fc-stars .on {{ color:var(--acc); }}
+.fc-stars .off {{ opacity:.28; }}
 
-.fc-word-row {
+.fc-word-row {{
   display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:10px;
-}
-.fc-word {
-  font-size:clamp(32px,9.2vw,44px); font-weight:700; line-height:1.22;
-  word-break:break-word; letter-spacing:-.01em;
-}
-/* 微傾斜虛線印章詞性 */
-.fc-pos {
+}}
+.fc-word {{
+  font-size:clamp(32px,9.2vw,44px); font-weight:800; line-height:1.22;
+  word-break:break-word; letter-spacing:.01em; color:var(--text);
+}}
+.fc-pos {{
   display:inline-block; vertical-align:middle; margin-left:10px;
-  padding:2px 9px; border-radius:3px;
-  border:1.5px dashed var(--acc);
+  padding:2px 9px; border-radius:6px;
+  border:1px solid var(--sec); background:var(--sec-soft);
   font-size:13px; font-weight:700; letter-spacing:.04em;
-  color:var(--acc);
-  transform:rotate(-2.5deg);
-}
+  color:var(--text); font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}}
 
-/* 筆記橫線底紋區（每 34px 一條淡橫線） */
-.fc-ruled {
-  padding:8px 4px 10px;
-  background-image:repeating-linear-gradient(
-    to bottom,
-    transparent 0px,
-    transparent 33px,
-    var(--rule) 33px,
-    var(--rule) 34px
-  );
-}
-/* 螢光筆底線高光釋義 */
-.fc-def {
-  font-size:clamp(20px,5vw,24px); font-weight:700; line-height:34px;
-  margin:0 0 6px; padding:0 2px;
-}
-.fc-def span {
-  background:linear-gradient(transparent 56%, var(--acc-soft) 56%);
-  padding:0 4px 2px;
-  border-radius:2px;
-}
-.fc-def-center { text-align:center; }
+.fc-ruled {{
+  padding:10px 4px 8px;
+  border-top:1px solid var(--rule);
+  margin-top:8px;
+}}
+.fc-def {{
+  font-size:clamp(20px,5vw,24px); font-weight:700; line-height:1.55;
+  margin:0 0 8px; padding:0 2px; color:var(--text);
+}}
+.fc-def span {{
+  background:linear-gradient(transparent 62%, var(--acc-soft) 62%);
+  padding:0 5px 2px; border-radius:4px;
+}}
+.fc-def-center {{ text-align:center; }}
 
-.fc-line {
-  font-size:16px; line-height:34px; margin:4px 0; padding:0 2px;
-}
-.fc-tag {
-  display:inline-block; font-size:12px; font-weight:700; letter-spacing:.06em;
-  color:var(--acc); border:1px dashed var(--acc); border-radius:3px;
-  padding:0 6px; line-height:20px; margin-right:8px; vertical-align:1px;
+.fc-line {{
+  font-size:16px; line-height:1.75; margin:6px 0; padding:0 2px; color:var(--text);
+}}
+.fc-tag {{
+  display:inline-block; font-size:12px; font-weight:700; letter-spacing:.05em;
+  color:var(--acc); border:1px solid var(--line); border-radius:6px;
+  padding:1px 7px; line-height:20px; margin-right:8px; vertical-align:1px;
   background:var(--acc-soft);
-}
-.fc-passage {
-  font-size:17px; line-height:34px;
-  padding:4px 4px 8px;
-  background-image:repeating-linear-gradient(
-    to bottom,
-    transparent 0px,
-    transparent 33px,
-    var(--rule) 33px,
-    var(--rule) 34px
-  );
-}
+}}
+.fc-passage {{
+  font-size:17px; line-height:1.9;
+  padding:6px 6px 10px; color:var(--text);
+}}
 
 /* 專家模式文內批改標記 */
-.ex-ok {
-  display:inline-block; padding:0 7px; border-radius:3px; line-height:26px;
+.ex-ok {{
+  display:inline-block; padding:0 8px; border-radius:6px; line-height:26px;
   background:var(--ok-soft); border:1px solid var(--ok); color:var(--ok); font-weight:700;
-}
-.ex-bad {
-  display:inline-block; padding:0 7px; border-radius:3px; line-height:26px;
-  background:var(--bad-soft); border:1px dashed var(--bad);
-}
-.ex-bad s { color:var(--bad); opacity:.9; }
-.ex-bad b { color:var(--ok); }
+}}
+.ex-bad {{
+  display:inline-block; padding:0 8px; border-radius:6px; line-height:26px;
+  background:var(--bad-soft); border:1px solid var(--bad);
+}}
+.ex-bad s {{ color:var(--bad); opacity:.9; }}
+.ex-bad b {{ color:var(--ok); }}
 
 /* 拼字王字母比對高亮 */
-.sp-diff {
-  margin:8px 0 12px; padding:10px 14px; border-radius:4px;
-  border:1px dashed var(--bad); background:var(--bad-soft);
+.sp-diff {{
+  margin:8px 0 12px; padding:10px 14px; border-radius:var(--r-sm);
+  border:1px solid var(--bad); background:var(--bad-soft);
   font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:15px; line-height:1.9;
-}
-.sp-diff-lbl {
+}}
+.sp-diff-lbl {{
   display:inline-block; min-width:4.8em; font-family:inherit; font-size:13px;
-  opacity:.78; font-weight:600;
-}
-.sp-err { background:var(--bad); color:#fff; padding:1px 3px; border-radius:2px; font-weight:700; }
-.sp-fix { background:var(--ok); color:#fff; padding:1px 3px; border-radius:2px; font-weight:700; }
+  color:var(--muted); font-weight:600;
+}}
+.sp-err {{ background:var(--bad); color:#fff; padding:1px 4px; border-radius:4px; font-weight:700; }}
+.sp-fix {{ background:var(--ok); color:var(--acc-btn-text); padding:1px 4px; border-radius:4px; font-weight:700; }}
 
-/* 發音按鈕：虛線郵戳／印章鈕 */
-.vsp-wrap { display:flex; gap:8px; align-items:center; margin:10px 0 4px; flex-wrap:wrap; }
-.vsp-btn {
-  background:transparent; color:inherit;
-  border:1.5px dashed var(--line); border-radius:3px;
-  padding:4px 11px; font-size:13px; font-weight:600; letter-spacing:.03em;
-  cursor:pointer; transition:all .12s;
-}
-.vsp-btn:hover { border-color:var(--acc); border-style:solid; color:var(--acc); background:var(--acc-soft); }
-.vsp-btn:active { transform:translateY(1px); }
+/* 發音按鈕 */
+.vsp-wrap {{ display:flex; gap:8px; align-items:center; margin:10px 0 4px; flex-wrap:wrap; }}
+.vsp-btn {{
+  background:var(--card-inset); color:var(--text);
+  border:1px solid var(--line-subtle); border-radius:var(--r-sm);
+  padding:5px 12px; font-size:13px; font-weight:600; letter-spacing:.03em;
+  cursor:pointer; transition:all .14s;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}}
+.vsp-btn:hover {{ border-color:var(--acc); color:var(--acc); background:var(--acc-soft); }}
+.vsp-btn:active {{ transform:translateY(1px); }}
 
-/* ---------- 拼字提示：筆記紙字母底線格 ---------- */
-.fc-hint { display:flex; flex-wrap:wrap; justify-content:center; gap:7px; margin:16px 0 18px; }
-.slot {
+/* ---------- 拼字提示：科技字母格 ---------- */
+.fc-hint {{ display:flex; flex-wrap:wrap; justify-content:center; gap:7px; margin:16px 0 18px; }}
+.slot {{
   width:clamp(22px,6.5vw,30px); height:clamp(30px,8vw,38px);
-  border:1px dashed var(--line); border-bottom:3px solid var(--acc);
-  border-radius:2px; background:rgba(128,128,128,.06);
-}
-.slot-gap { width:14px; }
+  border:1px solid var(--line-subtle); border-bottom:3px solid var(--acc);
+  border-radius:6px; background:var(--card-inset);
+}}
+.slot-gap {{ width:14px; }}
 
-/* ---------- 我愛念英文（先聽示範 ＋ 說完馬上評分） ---------- */
-.spk-root { margin-top:6px; }
-.spk-stats {
+/* ---------- 口說王（先聽示範 ＋ 說完馬上評分） ---------- */
+.spk-root {{ margin-top:6px; }}
+.spk-stats {{
   display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;
-  padding:7px 12px; margin-bottom:12px; border-radius:var(--r-sm);
-  border:1px dashed var(--line); background:rgba(128,128,128,.04);
-  font-size:13px; letter-spacing:.02em;
-}
-.spk-stats-items { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
-.spk-stats b { color:var(--acc); font-weight:700; }
-.spk-stats-reset {
-  background:transparent; color:inherit; border:1px dashed var(--line); border-radius:3px;
-  padding:2px 8px; font-size:12px; cursor:pointer; opacity:.75;
-}
-.spk-stats-reset:hover { border-color:var(--acc); color:var(--acc); opacity:1; }
+  padding:8px 13px; margin-bottom:12px; border-radius:var(--r-sm);
+  border:1px solid var(--line-subtle); background:var(--card-inset);
+  font-size:13px; letter-spacing:.02em; color:var(--muted);
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}}
+.spk-stats-items {{ display:flex; flex-wrap:wrap; gap:12px; align-items:center; }}
+.spk-stats b {{ color:var(--acc); font-weight:700; }}
+.spk-stats-reset {{
+  background:transparent; color:var(--muted); border:1px solid var(--line-subtle); border-radius:6px;
+  padding:2px 9px; font-size:12px; cursor:pointer;
+}}
+.spk-stats-reset:hover {{ border-color:var(--acc); color:var(--acc); }}
 
-.spk-target-sent {
+.spk-target-sent {{
   font-size:clamp(20px,5.2vw,26px); font-weight:700; line-height:1.68;
-  padding:10px 6px 8px; letter-spacing:.01em; word-break:break-word;
-}
-.spk-kw {
+  padding:10px 6px 8px; letter-spacing:.01em; word-break:break-word; color:var(--text);
+}}
+.spk-kw {{
   background:linear-gradient(transparent 58%, var(--acc-soft) 58%);
   border-bottom:2px solid var(--acc);
-  padding:0 3px 1px; border-radius:2px;
-}
-.spk-phonetic {
-  font-size:15px; opacity:.72; font-family:"Segoe UI",system-ui,sans-serif;
+  padding:0 4px 1px; border-radius:4px;
+}}
+.spk-phonetic {{
+  font-size:15px; color:var(--muted); font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   margin-top:2px; letter-spacing:.02em;
-}
+}}
 
-.spk-status {
+.spk-status {{
   display:flex; align-items:center; gap:9px;
-  padding:9px 13px; margin:12px 0 10px; border-radius:var(--r-sm);
-  border:1px dashed var(--line); background:rgba(128,128,128,.05);
-  font-size:14px; font-weight:600; line-height:1.45;
+  padding:10px 14px; margin:12px 0 10px; border-radius:var(--r-sm);
+  border:1px solid var(--line-subtle); background:var(--card-inset);
+  font-size:14px; font-weight:600; line-height:1.45; color:var(--text);
   transition:border-color .15s, background .15s;
-}
-.spk-status.is-speaking { border-color:var(--acc); border-style:solid; background:var(--acc-soft); color:var(--acc); }
-.spk-status.is-listening { border-color:var(--bad); border-style:solid; background:var(--bad-soft); color:var(--bad); }
-.spk-status.is-done { border-color:var(--ok); border-style:solid; background:var(--ok-soft); color:var(--ok); }
-.spk-status.is-warn { border-color:var(--warn); border-style:dashed; background:var(--warn-soft); color:var(--warn); }
+}}
+.spk-status.is-speaking {{ border-color:var(--acc); background:var(--acc-soft); color:var(--acc); }}
+.spk-status.is-listening {{ border-color:var(--bad); background:var(--bad-soft); color:var(--bad); }}
+.spk-status.is-done {{ border-color:var(--ok); background:var(--ok-soft); color:var(--ok); }}
+.spk-status.is-warn {{ border-color:var(--warn); background:var(--warn-soft); color:var(--warn); }}
 
-.spk-dot {
+.spk-dot {{
   width:9px; height:9px; border-radius:50%; background:currentColor; flex-shrink:0;
-}
+}}
 .spk-status.is-listening .spk-dot,
-.spk-status.is-speaking .spk-dot {
+.spk-status.is-speaking .spk-dot {{
   animation:spk-pulse 1.1s ease-in-out infinite;
-}
-@keyframes spk-pulse {
-  0%, 100% { transform:scale(1); opacity:1; }
-  50% { transform:scale(1.55); opacity:.4; }
-}
+}}
+@keyframes spk-pulse {{
+  0%, 100% {{ transform:scale(1); opacity:1; }}
+  50% {{ transform:scale(1.55); opacity:.4; }}
+}}
 
-.spk-controls {
+.spk-controls {{
   display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0 6px;
-}
-.spk-btn {
+}}
+.spk-btn {{
   display:inline-flex; align-items:center; justify-content:center; gap:6px;
   min-height:46px; padding:8px 15px; border-radius:var(--r-sm);
-  border:1.5px dashed var(--line); background:transparent; color:inherit;
+  border:1px solid var(--line-subtle); background:var(--card-inset); color:var(--text);
   font-size:15px; font-weight:700; letter-spacing:.03em; cursor:pointer;
   transition:all .14s; flex:1 1 auto;
-}
-.spk-btn:hover { border-color:var(--acc); border-style:solid; color:var(--acc); background:var(--acc-soft); }
-.spk-btn:active { transform:translateY(1px); }
-.spk-btn-primary {
-  background:var(--acc); border:1.5px solid var(--acc); color:#fff;
-  flex:1.6 1 210px;
-}
-.spk-btn-primary:hover { background:var(--acc-hover); border-color:var(--acc-hover); color:#fff; }
-.spk-btn-mic {
+}}
+.spk-btn:hover {{ border-color:var(--acc); color:var(--acc); background:var(--acc-soft); }}
+.spk-btn:active {{ transform:translateY(1px); }}
+.spk-btn-primary {{
+  background:var(--acc); border:1px solid var(--acc); color:var(--acc-btn-text);
+  box-shadow:var(--btn-glow); flex:1.6 1 210px;
+}}
+.spk-btn-primary:hover {{ background:var(--acc-hover); border-color:var(--acc-hover); color:var(--acc-btn-text); }}
+.spk-btn-mic {{
   border:1.5px solid var(--ok); color:var(--ok); background:var(--ok-soft);
   flex:1.3 1 170px;
-}
-.spk-btn-mic:hover { background:var(--ok); color:#fff; }
-.spk-btn-mic.listening {
+}}
+.spk-btn-mic:hover {{ background:var(--ok); color:var(--acc-btn-text); }}
+.spk-btn-mic.listening {{
   border:2px solid var(--bad); background:var(--bad); color:#fff;
   box-shadow:0 0 0 4px var(--bad-soft);
-}
-.spk-btn-mic.listening:hover { background:#c9554d; border-color:#c9554d; color:#fff; }
+}}
+.spk-btn-mic.listening:hover {{ opacity:.92; color:#fff; }}
 
-.spk-interim {
+.spk-interim {{
   display:none; margin:10px 0 4px; padding:10px 14px; border-radius:var(--r-sm);
-  border:1.5px dashed var(--bad); background:var(--bad-soft);
-  font-size:16px; line-height:1.55;
-}
-.spk-interim.show { display:block; }
-.spk-interim-lbl { font-size:12px; font-weight:700; color:var(--bad); letter-spacing:.05em; margin-bottom:2px; }
+  border:1px solid var(--bad); background:var(--bad-soft);
+  font-size:16px; line-height:1.55; color:var(--text);
+}}
+.spk-interim.show {{ display:block; }}
+.spk-interim-lbl {{ font-size:12px; font-weight:700; color:var(--bad); letter-spacing:.05em; margin-bottom:2px; }}
 
-.spk-result {
+.spk-result {{
   display:none; margin-top:14px; padding:14px 16px; border-radius:var(--r);
-  border:1.5px solid var(--line); background:rgba(128,128,128,.04);
-}
-.spk-result.show { display:block; animation:spk-fade .22s ease-out; }
-@keyframes spk-fade { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
+  border:1px solid var(--line); background:var(--card-inset);
+}}
+.spk-result.show {{ display:block; animation:spk-fade .22s ease-out; }}
+@keyframes spk-fade {{ from {{ opacity:0; transform:translateY(4px); }} to {{ opacity:1; transform:none; }} }}
 
-.spk-score-head {
+.spk-score-head {{
   display:flex; align-items:center; gap:14px; flex-wrap:wrap;
-  padding-bottom:12px; border-bottom:1px dashed var(--line); margin-bottom:12px;
-}
-.spk-stamp {
-  min-width:84px; padding:8px 12px; text-align:center; border-radius:var(--r);
+  padding-bottom:12px; border-bottom:1px solid var(--line-subtle); margin-bottom:12px;
+}}
+.spk-stamp {{
+  min-width:86px; padding:8px 12px; text-align:center; border-radius:var(--r-sm);
   font-weight:800; line-height:1.15; flex-shrink:0;
-  outline:1px dashed currentColor; outline-offset:-5px;
-}
-.spk-stamp-num { font-size:28px; letter-spacing:-.02em; }
-.spk-stamp-unit { font-size:12px; opacity:.85; }
-.spk-stamp.grade-high { border:2px solid var(--ok); background:var(--ok-soft); color:var(--ok); }
-.spk-stamp.grade-mid { border:2px solid var(--acc); background:var(--acc-soft); color:var(--acc); }
-.spk-stamp.grade-warn { border:2px solid var(--warn); background:var(--warn-soft); color:var(--warn); }
-.spk-stamp.grade-low { border:2px solid var(--bad); background:var(--bad-soft); color:var(--bad); }
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}}
+.spk-stamp-num {{ font-size:28px; letter-spacing:-.02em; }}
+.spk-stamp-unit {{ font-size:12px; opacity:.85; }}
+.spk-stamp.grade-high {{ border:1.5px solid var(--ok); background:var(--ok-soft); color:var(--ok); }}
+.spk-stamp.grade-mid {{ border:1.5px solid var(--acc); background:var(--acc-soft); color:var(--acc); }}
+.spk-stamp.grade-warn {{ border:1.5px solid var(--warn); background:var(--warn-soft); color:var(--warn); }}
+.spk-stamp.grade-low {{ border:1.5px solid var(--bad); background:var(--bad-soft); color:var(--bad); }}
 
-.spk-grade-info { flex:1; min-width:180px; }
-.spk-grade-title { font-size:18px; font-weight:700; line-height:1.35; }
-.spk-grade-stars { font-size:15px; letter-spacing:2px; margin:2px 0; color:var(--acc); }
-.spk-grade-msg { font-size:14px; opacity:.85; }
+.spk-grade-info {{ flex:1; min-width:180px; }}
+.spk-grade-title {{ font-size:18px; font-weight:700; line-height:1.35; color:var(--text); }}
+.spk-grade-stars {{ font-size:15px; letter-spacing:2px; margin:2px 0; color:var(--acc); }}
+.spk-grade-msg {{ font-size:14px; color:var(--muted); }}
 
-.spk-diff-wrap { margin:6px 0 10px; }
-.spk-diff-hint { font-size:12px; opacity:.72; margin-bottom:6px; }
-.spk-chips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
-.spk-chip {
+.spk-diff-wrap {{ margin:6px 0 10px; }}
+.spk-diff-hint {{ font-size:12px; color:var(--muted); margin-bottom:6px; }}
+.spk-chips {{ display:flex; flex-wrap:wrap; gap:6px; align-items:center; }}
+.spk-chip {{
   display:inline-flex; flex-direction:column; align-items:center;
-  padding:4px 10px; border-radius:3px; font-size:16px; font-weight:700;
+  padding:4px 10px; border-radius:6px; font-size:16px; font-weight:700;
   cursor:pointer; transition:transform .1s, opacity .1s; background:transparent; color:inherit;
-}
-.spk-chip:hover { transform:translateY(-1px); }
-.spk-chip:active { transform:translateY(0); }
-.spk-chip.w-ok { border:1px solid var(--ok); background:var(--ok-soft); color:var(--ok); }
-.spk-chip.w-near { border:1.5px dashed var(--warn); background:var(--warn-soft); color:var(--warn); }
-.spk-chip.w-miss { border:1.5px dashed var(--bad); background:var(--bad-soft); color:var(--bad); }
-.spk-chip-sub { font-size:11px; font-weight:600; opacity:.85; line-height:1.2; margin-top:1px; }
+}}
+.spk-chip:hover {{ transform:translateY(-1px); }}
+.spk-chip:active {{ transform:translateY(0); }}
+.spk-chip.w-ok {{ border:1px solid var(--ok); background:var(--ok-soft); color:var(--ok); }}
+.spk-chip.w-near {{ border:1px solid var(--warn); background:var(--warn-soft); color:var(--warn); }}
+.spk-chip.w-miss {{ border:1px solid var(--bad); background:var(--bad-soft); color:var(--bad); }}
+.spk-chip-sub {{ font-size:11px; font-weight:600; opacity:.85; line-height:1.2; margin-top:1px; }}
 
-.spk-heard {
-  margin-top:8px; padding:8px 11px; border-radius:3px;
-  border:1px dashed var(--line); background:rgba(128,128,128,.04);
-  font-size:14px; line-height:1.5;
-}
-.spk-heard-lbl { font-weight:700; opacity:.78; margin-right:6px; }
-.spk-unsupported {
+.spk-heard {{
+  margin-top:8px; padding:8px 11px; border-radius:6px;
+  border:1px solid var(--line-subtle); background:var(--card-inset);
+  font-size:14px; line-height:1.5; color:var(--text);
+}}
+.spk-heard-lbl {{ font-weight:700; color:var(--muted); margin-right:6px; }}
+.spk-unsupported {{
   margin-top:10px; padding:10px 13px; border-radius:var(--r-sm);
-  border:1.5px dashed var(--warn); background:var(--warn-soft);
+  border:1px solid var(--warn); background:var(--warn-soft); color:var(--text);
   font-size:14px; line-height:1.55;
-}
+}}
 
 /* 隱藏 Streamlit Cloud 右下角徽章與頭像 */
 [class*="viewerBadge"], [class*="_profileContainer_"], [class*="_profilePreview"],
-[data-testid="appCreatorAvatar"], [data-testid="manage-app-button"], .stDeployButton { display:none !important; }
+[data-testid="appCreatorAvatar"], [data-testid="manage-app-button"], .stDeployButton {{ display:none !important; }}
 
 /* ---------- 手機與觸控 ---------- */
-@media (max-width:640px) {
-  .block-container, [data-testid="stMainBlockContainer"] { padding:3rem .8rem 1rem !important; }
-  [data-testid="stVerticalBlock"] { gap:.75rem !important; }
-  [data-testid="stVerticalBlockBorderWrapper"] { padding:16px !important; }
-  [data-testid="stMetric"] { padding:8px 12px !important; }
-  .st-key-menu_sel button { padding:0 12px !important; font-size:14px !important; }
-  .st-key-btn_know button, .st-key-btn_forget button { font-size:15px !important; }
-  .spk-btn { font-size:14px; padding:8px 11px; }
-}
-@media (min-width:900px) { .stApp { font-size:17px; } .fc-line { font-size:17px; } }
-@media (pointer:coarse) { [data-baseweb="select"] > div, .stTextInput input { min-height:44px; } }
-@media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
+@media (max-width:640px) {{
+  .block-container, [data-testid="stMainBlockContainer"] {{ padding:2.6rem .8rem 1rem !important; }}
+  [data-testid="stVerticalBlock"] {{ gap:.75rem !important; }}
+  [data-testid="stVerticalBlockBorderWrapper"] {{ padding:16px !important; }}
+  [data-testid="stMetric"] {{ padding:8px 12px !important; }}
+  .st-key-menu_sel button {{ padding:0 12px !important; font-size:14px !important; }}
+  .st-key-btn_know button, .st-key-btn_forget button {{ font-size:15px !important; }}
+  .spk-btn {{ font-size:14px; padding:8px 11px; }}
+}}
+@media (min-width:900px) {{ .stApp {{ font-size:17px; }} .fc-line {{ font-size:17px; }} }}
+@media (pointer:coarse) {{ [data-baseweb="select"] > div, .stTextInput input {{ min-height:44px; }} }}
+@media (prefers-reduced-motion:reduce) {{ * {{ transition:none !important; }} }}
 </style>
 """, unsafe_allow_html=True)
+
+
+def render_app_header(title_text="📚 我愛背單字"):
+    """頁面標題列 ＋ 一鍵切換『深色霓虹標準／🌿 護眼模式』按鈕。"""
+    with st.container(key="app_hdr"):
+        h1, h2 = st.columns([3.4, 1.35])
+        h1.title(title_text)
+        eye_on = bool(st.session_state.get("eye_care_mode", False))
+        lbl = "⚡ 標準霓虹" if eye_on else "🌿 護眼模式"
+        tip = "目前已開啟護眼暖暗色，點此切回深色霓虹科技風" if eye_on else "切換為低藍光暖炭灰＋琥珀金護眼模式"
+        if h2.button(lbl, key="btn_eye_toggle", **W_BTN, help=tip):
+            nxt = not eye_on
+            st.session_state["eye_care_mode"] = nxt
+            try:
+                if nxt:
+                    st.query_params["eye"] = "1"
+                else:
+                    st.query_params.pop("eye", None)
+            except Exception:
+                pass
+            st.rerun()
+
 
 # ---------------------------------------------------------------------
 # 常數設定
 # ---------------------------------------------------------------------
-STUDENT_MENUS = ["背誦單字", "我是拼字王", "我愛念英文"]
-ADMIN_MENUS = ["背誦單字", "我是拼字王", "我愛念英文", "新增單字", "字彙管理", "文章管理", "學生管理"]
+STUDENT_MENUS = ["背誦單字", "我是拼字王", "口說王"]
+ADMIN_MENUS = ["背誦單字", "我是拼字王", "口說王", "新增單字", "字彙管理", "文章管理", "學生管理"]
 LEVELS = ["國中部", "高中部", "TOEIC"]
 SHORT_LABEL = {"我是拼字王": "拼字王"}
 FLASH_ORDERS = ["不熟的優先", "隨機", "依編號順序"]
@@ -612,7 +743,7 @@ def speech_buttons(text, justify="flex-start"):
 
 
 # ---------------------------------------------------------------------
-# 我愛念英文：示範朗讀（先念一次）＋ 瀏覽器即時語音辨識與評分引擎
+# 口說王：示範朗讀（先念一次）＋ 瀏覽器即時語音辨識與評分引擎
 # ---------------------------------------------------------------------
 SPEAKING_CLIENT_JS = r"""
 (function () {
@@ -2048,11 +2179,11 @@ def _format_last_pos(prog):
         scope = g.get("s", ALL_SEM) + (f" > {g['u']}" if g.get("s") != ALL_SEM and g.get("u") not in ("", ALL_UNIT) else "")
         state_lbl = "已完賽" if g.get("fin") else f"第 {int(g.get('i', 0)) + 1} 題"
         return f"{g.get('lv', lv)} · {scope}（拼字王 {state_lbl}）"
-    if m == "我愛念英文" and isinstance(prog.get("s"), dict):
+    if m in ("口說王", "我愛念英文") and isinstance(prog.get("s"), dict):
         s = prog["s"]
         sm = SPEAK_MODES[s["md"]] if isinstance(s.get("md"), int) and 0 <= s["md"] < len(SPEAK_MODES) else "單字跟讀"
         if sm == "自由練習":
-            return f"{s.get('lv', lv)} · 我愛念英文（自由練習）"
+            return f"{s.get('lv', lv)} · 口說王（自由練習）"
         scope = s.get("s", ALL_SEM) + (f" > {s['u']}" if s.get("s") != ALL_SEM and s.get("u") not in ("", ALL_UNIT) else "")
         return f"{s.get('lv', lv)} · {scope}（{sm} 第 {int(s.get('i', 0)) + 1} 題）"
     return f"{lv} · {m}".strip(" ·") or "尚未開始"
@@ -2093,9 +2224,10 @@ def activate_user_session(canon, prog, srs, pin_hash, remember=False, welcome_ms
         st.session_state["_save_tok_ls"] = make_device_token(canon, pin_hash)
     else:
         st.session_state["_clear_tok_ls"] = True
-    if prog.get("m") in ADMIN_MENUS:
-        st.session_state["menu_sel"] = prog["m"]
-        st.session_state["_last_menu_sel"] = prog["m"]
+    _saved_m = "口說王" if prog.get("m") == "我愛念英文" else prog.get("m")
+    if _saved_m in ADMIN_MENUS:
+        st.session_state["menu_sel"] = _saved_m
+        st.session_state["_last_menu_sel"] = _saved_m
     if prog.get("l") in LEVELS:
         st.session_state["level_sel"] = prog["l"]
         st.session_state["_last_level_sel"] = prog["l"]
@@ -2163,7 +2295,7 @@ APP_PASSWORD = str(st.secrets.get("app_password", ""))
 ADMIN_PASSWORD = str(st.secrets.get("admin_password", ""))
 
 if APP_PASSWORD and not st.session_state.get("_authed"):
-    st.title("🔒 我愛背單字")
+    render_app_header("🔒 我愛背單字")
     pw = st.text_input("請輸入密碼：", type="password")
     if pw:
         if hmac.compare_digest(pw.encode(), APP_PASSWORD.encode()):
@@ -2231,7 +2363,7 @@ if not st.session_state.get("current_user"):
         }})();
         </script>""", height=0)
 
-    st.title("📚 我愛背單字")
+    render_app_header("📚 我愛背單字")
     with st.container(border=True):
         st.markdown(
             "<div class='fc-head'>"
@@ -2362,9 +2494,9 @@ is_admin = is_admin_only or (not ADMIN_PASSWORD) or bool(st.session_state.get("_
 MENUS = ADMIN_MENUS if is_admin else STUDENT_MENUS
 
 # ---------------------------------------------------------------------
-# 頂部標題 ＋ 使用者狀態列（登出切換／手動同步／維護者徽章）
+# 頂部標題 ＋ 護眼模式切換 ＋ 使用者狀態列（登出切換／手動同步／維護者徽章）
 # ---------------------------------------------------------------------
-st.title("📚 我愛背單字")
+render_app_header("📚 我愛背單字")
 
 with st.container(key="user_bar"):
     if is_admin_only:
@@ -2433,9 +2565,9 @@ if ((prev_menu and prev_menu != main_menu) or (prev_level and prev_level != sele
     if not flush_user_profile(force=True):
         st.session_state["_warn"] = "進度同步失敗（網路或 Google 限速），資料仍暫存在本機，稍後會自動重試。"
 
-if main_menu in ("背誦單字", "我是拼字王", "我愛念英文"):
+if main_menu in ("背誦單字", "我是拼字王", "口說王"):
     speech_init()
-if main_menu == "我愛念英文":
+if main_menu == "口說王":
     speaking_init()
 
 current_sheet_name = selected_level
@@ -3118,7 +3250,7 @@ def render_batch_preview():
 # ---------------------------------------------------------------------
 def student_manager():
     if not ADMIN_PASSWORD:
-        st.info("💡 提示：目前尚未設定 `admin_password`，所有使用者都能看到管理頁籤。建議到 Streamlit Secrets 新增一行 `admin_password = \"你的管理密碼\"`，之後一般學生就只會看到「背誦單字」、「拼字王」與「我愛念英文」。")
+        st.info("💡 提示：目前尚未設定 `admin_password`，所有使用者都能看到管理頁籤。建議到 Streamlit Secrets 新增一行 `admin_password = \"你的管理密碼\"`，之後一般學生就只會看到「背誦單字」、「拼字王」與「口說王」。")
 
     try:
         vals = _ensure_user_sheet(user_ws)
@@ -4329,9 +4461,9 @@ elif main_menu == "我是拼字王":
                     _record_game_prog()
 
 # =====================================================================
-# 我愛念英文（先念一次給學生聽 ＋ 說完馬上評分）
+# 口說王（先念一次給學生聽 ＋ 說完馬上評分）
 # =====================================================================
-elif main_menu == "我愛念英文":
+elif main_menu == "口說王":
     saved_s = st.session_state.get("_prog_store", {}).get("s")
     if saved_s and saved_s.get("lv") == selected_level and not st.session_state.get(f"_s_applied_{selected_level}"):
         st.session_state[f"_s_applied_{selected_level}"] = True
