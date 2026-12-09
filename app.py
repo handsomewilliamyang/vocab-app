@@ -1844,7 +1844,7 @@ def render_speaking_stage(card_id, speak_text, variants, accent_lang, auto_speak
     v_attr = html.escape(json.dumps(variants, ensure_ascii=False), quote=True)
     cid_attr = html.escape(card_id, quote=True)
     sk_attr = html.escape(stats_key, quote=True)
-    init_status = "🎧 準備先念一次給你聽…" if auto_speak else "🎧 點「🎧 先聽一次 → 自動跟讀」或「🔊 再聽一次」先聽示範，再開口跟讀！"
+    init_status = "🎧 準備先念一次給你聽…" if auto_speak else "🎧 點「🎧 先聽一次 → 自動跟讀」先聽示範再跟讀，或點「🔊 聽示範」／「🎙️ 直接開念」！"
     st.markdown(
         f'<div id="spk-root" class="spk-root"'
         f' data-card-id="{cid_attr}"'
@@ -1860,7 +1860,7 @@ def render_speaking_stage(card_id, speak_text, variants, accent_lang, auto_speak
         f'  <div class="spk-controls">'
         f'    <button type="button" class="spk-btn spk-btn-primary" data-spk-act="combo">🎧 先聽一次 → 自動跟讀</button>'
         f'    <button type="button" class="spk-btn spk-btn-mic" data-spk-act="mic">🎙️ 直接開念</button>'
-        f'    <button type="button" class="spk-btn" data-spk-act="listen">🔊 再聽一次</button>'
+        f'    <button type="button" class="spk-btn" data-spk-act="listen">🔊 聽示範</button>'
         f'    <button type="button" class="spk-btn" data-spk-act="slow">🐢 慢速聽</button>'
         f'  </div>'
         f'  <div class="spk-unsupported" style="display:none;">'
@@ -4487,9 +4487,9 @@ elif main_menu == "口說王":
         _clamp_state("speak_accent", SPEAK_ACCENTS)
         speak_accent = st.radio("發音口音：", SPEAK_ACCENTS, horizontal=True, key="speak_accent")
     with sc2:
-        auto_play = st.checkbox("進題先念一次給學生聽", value=True, key="speak_auto_play")
+        auto_play = st.checkbox("進題自動先念一次", value=False, key="speak_auto_play")
     with sc3:
-        auto_mic = st.checkbox("聽完示範自動開麥跟讀", value=False, key="speak_auto_mic")
+        auto_mic = st.checkbox("自動念完直接開麥", value=False, key="speak_auto_mic", disabled=not auto_play)
 
     accent_lang = SPEAK_ACCENT_LANG.get(speak_accent, "en-US")
     stats_key = f"vspk_stats_{current_user}_{selected_level}"
@@ -4798,7 +4798,7 @@ elif main_menu == "口說王":
                     if n2.button("下一題 ›", key="btn_next", **W_BTN):
                         speak_move(1)
                         st.rerun()
-                st.caption("進題會先示範念一次；點「🎧 先聽一次 → 自動跟讀」或「🎙️ 直接開念」說完立刻評分。建議使用 Chrome / Edge / Safari 並允許麥克風權限；電腦快捷鍵：R 再聽一次、空白鍵開麥／停止評分、1 再練、2 過關、←/→ 換題。")
+                st.caption("點「🎧 先聽一次 → 自動跟讀」會先示範發音再自動開麥評分，也可點「🔊 聽示範」或「🎙️ 直接開念」。建議使用 Chrome / Edge / Safari 並允許麥克風權限；電腦快捷鍵：R 聽示範、空白鍵開麥／停止評分、1 再練、2 過關、←/→ 換題。")
 
                 _record_speak_prog(cur_si)
 
