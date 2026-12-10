@@ -40,7 +40,7 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
-def _init_eye_care_state():
+def _init_ui_prefs():
     if "eye_care_mode" not in st.session_state:
         try:
             v = st.query_params.get("eye", "")
@@ -48,10 +48,24 @@ def _init_eye_care_state():
             st.session_state["eye_care_mode"] = (v == "1")
         except Exception:
             st.session_state["eye_care_mode"] = False
+    if "ui_lang" not in st.session_state:
+        try:
+            lg = st.query_params.get("lang", "")
+            lg = lg[0] if isinstance(lg, list) else str(lg or "")
+            st.session_state["ui_lang"] = "en" if lg.lower() == "en" else "zh"
+        except Exception:
+            st.session_state["ui_lang"] = "zh"
 
 
-_init_eye_care_state()
+_init_ui_prefs()
 EYE_CARE_MODE = bool(st.session_state.get("eye_care_mode", False))
+UI_LANG = st.session_state.get("ui_lang", "zh")
+IS_EN = (UI_LANG == "en")
+
+
+def tr(zh, en):
+    """依目前介面語言回傳繁體中文或英文。"""
+    return en if IS_EN else zh
 
 _THEME_VARS = (
     """
@@ -180,8 +194,8 @@ h2, h3 {{ font-size:18px !important; line-height:1.4 !important; color:var(--tex
 }}
 [data-testid="stProgressBar"] > div > div {{ background-color:var(--acc) !important; }}
 
-/* ---------- 頂部護眼切換鈕與使用者狀態標籤 ---------- */
-.st-key-btn_eye_toggle button {{
+/* ---------- 頂部護眼與語言切換鈕、使用者狀態標籤 ---------- */
+.st-key-btn_eye_toggle button, .st-key-btn_lang_toggle button {{
   min-height:38px !important;
   border-radius:999px !important;
   border:1px solid var(--sec) !important;
@@ -191,14 +205,19 @@ h2, h3 {{ font-size:18px !important; line-height:1.4 !important; color:var(--tex
   font-weight:700 !important;
   letter-spacing:.03em;
   white-space:nowrap;
+  padding:0 10px !important;
 }}
-.st-key-btn_eye_toggle button p {{ color:var(--text) !important; font-weight:700 !important; }}
-.st-key-btn_eye_toggle button:hover {{
+.st-key-btn_lang_toggle button {{
+  border-color:var(--line) !important;
+  background:var(--acc-soft) !important;
+}}
+.st-key-btn_eye_toggle button p, .st-key-btn_lang_toggle button p {{ color:var(--text) !important; font-weight:700 !important; }}
+.st-key-btn_eye_toggle button:hover, .st-key-btn_lang_toggle button:hover {{
   border-color:var(--acc) !important;
   background:var(--acc-soft) !important;
   color:var(--acc) !important;
 }}
-.st-key-btn_eye_toggle button:hover p {{ color:var(--acc) !important; }}
+.st-key-btn_eye_toggle button:hover p, .st-key-btn_lang_toggle button:hover p {{ color:var(--acc) !important; }}
 
 .user-pill {{
   display:inline-flex; align-items:center; gap:6px;
@@ -590,6 +609,8 @@ div[data-baseweb="input"]:focus-within, div[data-baseweb="textarea"]:focus-withi
   [data-testid="stMetric"] {{ padding:8px 12px !important; }}
   .st-key-menu_sel button {{ padding:0 12px !important; font-size:14px !important; }}
   .st-key-btn_know button, .st-key-btn_forget button {{ font-size:15px !important; }}
+  .st-key-app_hdr h1 {{ font-size:20px !important; }}
+  .st-key-btn_eye_toggle button, .st-key-btn_lang_toggle button {{ font-size:12px !important; padding:0 7px !important; min-height:34px !important; }}
   .spk-btn {{ font-size:14px; padding:8px 11px; }}
 }}
 @media (min-width:900px) {{ .stApp {{ font-size:17px; }} .fc-line {{ font-size:17px; }} }}
@@ -599,14 +620,18 @@ div[data-baseweb="input"]:focus-within, div[data-baseweb="textarea"]:focus-withi
 """, unsafe_allow_html=True)
 
 
-def render_app_header(title_text="📚 我愛背單字"):
-    """頁面標題列 ＋ 一鍵切換『深色霓虹標準／🌿 護眼模式』按鈕。"""
+def render_app_header(title_zh="📚 我愛背單字", title_en="📚 Vocab Master"):
+    """頁面標題列 ＋ 護眼模式切換 ＋ 英文／中文介面切換按鈕。"""
     with st.container(key="app_hdr"):
-        h1, h2 = st.columns([3.4, 1.35])
-        h1.title(title_text)
+        h1, h2, h3 = st.columns([2.8, 1.15, 0.95])
+        h1.title(tr(title_zh, title_en))
         eye_on = bool(st.session_state.get("eye_care_mode", False))
-        lbl = "⚡ 標準霓虹" if eye_on else "🌿 護眼模式"
-        tip = "目前已開啟護眼暖暗色，點此切回深色霓虹科技風" if eye_on else "切換為低藍光暖炭灰＋琥珀金護眼模式"
+        lbl = tr("⚡ 標準霓虹", "⚡ Cyber") if eye_on else tr("🌿 護眼模式", "🌿 Eye Care")
+        tip = (
+            tr("目前已開啟護眼暖暗色，點此切回深色霓虹科技風", "Eye Care is ON. Click to switch back to Dark Cyber mode.")
+            if eye_on else
+            tr("切換為低藍光暖炭灰＋琥珀金護眼模式", "Switch to low-blue-light warm dark Eye Care mode.")
+        )
         if h2.button(lbl, key="btn_eye_toggle", **W_BTN, help=tip):
             nxt = not eye_on
             st.session_state["eye_care_mode"] = nxt
@@ -619,6 +644,20 @@ def render_app_header(title_text="📚 我愛背單字"):
                 pass
             st.rerun()
 
+        lang_lbl = "🌐 中文" if IS_EN else "🌐 EN"
+        lang_tip = "切換介面回繁體中文" if IS_EN else "Switch interface to English"
+        if h3.button(lang_lbl, key="btn_lang_toggle", **W_BTN, help=lang_tip):
+            nxt_lang = "zh" if IS_EN else "en"
+            st.session_state["ui_lang"] = nxt_lang
+            try:
+                if nxt_lang == "en":
+                    st.query_params["lang"] = "en"
+                else:
+                    st.query_params.pop("lang", None)
+            except Exception:
+                pass
+            st.rerun()
+
 
 # ---------------------------------------------------------------------
 # 常數設定
@@ -627,6 +666,48 @@ STUDENT_MENUS = ["背誦單字", "我是拼字王", "口說王"]
 ADMIN_MENUS = ["背誦單字", "我是拼字王", "口說王", "新增單字", "字彙管理", "文章管理", "學生管理"]
 LEVELS = ["國中部", "高中部", "TOEIC"]
 SHORT_LABEL = {"我是拼字王": "拼字王"}
+LABEL_EN = {
+    "背誦單字": "Flashcards",
+    "我是拼字王": "Spelling",
+    "口說王": "Speaking",
+    "新增單字": "Add Words",
+    "字彙管理": "Vocab",
+    "文章管理": "Passages",
+    "學生管理": "Students",
+    "國中部": "Junior High",
+    "高中部": "Senior High",
+    "TOEIC": "TOEIC",
+    "不熟的優先": "Needs Review",
+    "隨機": "Random",
+    "依編號順序": "In Order",
+    "標準模式 (中文提示 + 發音)": "Standard (Audio + Hint)",
+    "進階挑戰模式 (聽英文解釋拼單字)": "Advanced (English Def.)",
+    "專家模式 (文意選填／克漏字)": "Expert (Cloze Passage)",
+    "單字跟讀": "Words",
+    "例句跟讀": "Sentences",
+    "自由練習": "Free Practice",
+    "US 美式": "US",
+    "GB 英式": "UK",
+    "AU 澳洲": "AU",
+    "全部單字": "All Words",
+    "全部單元": "All Units",
+    "全部": "All",
+    "（選擇）": "(Select)",
+}
+SEM_EN = {
+    "國一上": "J1-1", "國一下": "J1-2", "國二上": "J2-1", "國二下": "J2-2", "國三上": "J3-1", "國三下": "J3-2",
+    "高一上": "S1-1", "高一下": "S1-2", "高二上": "S2-1", "高二下": "S2-2", "高三上": "S3-1", "高三下": "S3-2",
+    "旅館篇": "Hotel", "旅遊篇": "Travel", "交通篇": "Transport", "公司篇": "Office", "醫療篇": "Medical",
+}
+
+
+def lbl_opt(v):
+    """將內部標準選項值轉為目前語言的顯示標籤（不影響雲端與 session key）。"""
+    if IS_EN:
+        return LABEL_EN.get(v, v)
+    return SHORT_LABEL.get(v, v)
+
+
 FLASH_ORDERS = ["不熟的優先", "隨機", "依編號順序"]
 GAME_MODES = ["標準模式 (中文提示 + 發音)", "進階挑戰模式 (聽英文解釋拼單字)", "專家模式 (文意選填／克漏字)"]
 SPEAK_MODES = ["單字跟讀", "例句跟讀", "自由練習"]
@@ -734,9 +815,9 @@ def speech_buttons(text, justify="flex-start"):
     t = html.escape(str(text), quote=True)
     st.markdown(
         f'<div class="vsp-wrap" style="justify-content:{justify}">'
-        f'<button type="button" class="vsp-btn" data-t="{t}" data-l="en-US">US 美式</button>'
-        f'<button type="button" class="vsp-btn" data-t="{t}" data-l="en-GB">GB 英式</button>'
-        f'<button type="button" class="vsp-btn" data-t="{t}" data-l="en-AU">AU 澳洲</button>'
+        f'<button type="button" class="vsp-btn" data-t="{t}" data-l="en-US">{tr("US 美式", "US")}</button>'
+        f'<button type="button" class="vsp-btn" data-t="{t}" data-l="en-GB">{tr("GB 英式", "UK")}</button>'
+        f'<button type="button" class="vsp-btn" data-t="{t}" data-l="en-AU">{tr("AU 澳洲", "AU")}</button>'
         f'</div>',
         unsafe_allow_html=True
     )
@@ -747,7 +828,7 @@ def speech_buttons(text, justify="flex-start"):
 # ---------------------------------------------------------------------
 SPEAKING_CLIENT_JS = r"""
 (function () {
-  var VER = 2;
+  var VER = 3;
   if (window.__vspkVer === VER) return;
   if (typeof window.__vspkTeardown === "function") {
     try { window.__vspkTeardown(); } catch (e) {}
@@ -770,6 +851,15 @@ SPEAKING_CLIENT_JS = r"""
     audioCtx: null,
     obs: null
   };
+
+  function isEn(root) {
+    var r = root || document.getElementById("spk-root");
+    return !!(r && r.getAttribute("data-ui-lang") === "en");
+  }
+
+  function L(root, zh, en) {
+    return isEn(root) ? en : zh;
+  }
 
   function escHtml(s) {
     return String(s || "")
@@ -845,10 +935,10 @@ SPEAKING_CLIENT_JS = r"""
     if (!btn) return;
     if (listening) {
       btn.classList.add("listening");
-      btn.textContent = "⏹️ 說完了，馬上評分";
+      btn.textContent = L(root, "⏹️ 說完了，馬上評分", "⏹️ Done — Score Now");
     } else {
       btn.classList.remove("listening");
-      btn.textContent = "🎙️ 直接開念";
+      btn.textContent = L(root, "🎙️ 直接開念", "🎙️ Speak Now");
     }
   }
 
@@ -870,7 +960,7 @@ SPEAKING_CLIENT_JS = r"""
     }
     box.classList.add("show");
     var txtEl = box.querySelector(".spk-interim-text");
-    if (txtEl) txtEl.textContent = text || "請開始大聲念出來…";
+    if (txtEl) txtEl.textContent = text || L(root, "請開始大聲念出來…", "Speak clearly now…");
   }
 
   function clearResult(root) {
@@ -1224,26 +1314,36 @@ SPEAKING_CLIENT_JS = r"""
     return best;
   }
 
-  function gradeInfo(score) {
+  function gradeInfo(score, root) {
     if (score >= 90) return {
-      cls: "grade-high", title: "🏆 S 級・發音超標準！", stars: 5,
-      msg: "咬字非常清楚自然，可以蓋章過關挑戰下一題囉！"
+      cls: "grade-high",
+      title: L(root, "🏆 S 級・發音超標準！", "🏆 Grade S · Spot-on!"),
+      stars: 5,
+      msg: L(root, "咬字非常清楚自然，可以蓋章過關挑戰下一題囉！", "Crystal clear pronunciation! Tap Passed to move on.")
     };
     if (score >= 80) return {
-      cls: "grade-high", title: "🌟 A 級・念得很流暢！", stars: 4,
-      msg: "已經達標了！想衝滿分可以再念一次看看。"
+      cls: "grade-high",
+      title: L(root, "🌟 A 級・念得很流暢！", "🌟 Grade A · Very fluent!"),
+      stars: 4,
+      msg: L(root, "已經達標了！想衝滿分可以再念一次看看。", "Great job! Try once more if you want a perfect 100.")
     };
     if (score >= 65) return {
-      cls: "grade-mid", title: "👍 B 級・不錯喔，快完美了！", stars: 3,
-      msg: "點一下下方標記橘色／紅色的字聽發音，再跟讀一次會更棒！"
+      cls: "grade-mid",
+      title: L(root, "👍 B 級・不錯喔，快完美了！", "👍 Grade B · Almost there!"),
+      stars: 3,
+      msg: L(root, "點一下下方標記橘色／紅色的字聽發音，再跟讀一次會更棒！", "Tap any orange or red word below to hear it, then try again!")
     };
     if (score >= 45) return {
-      cls: "grade-warn", title: "💪 C 級・多聽一次示範再試試", stars: 2,
-      msg: "先按「🐢 慢速聽」抓清楚重音和音節，再大聲念出來。"
+      cls: "grade-warn",
+      title: L(root, "💪 C 級・多聽一次示範再試試", "💪 Grade C · Listen & retry"),
+      stars: 2,
+      msg: L(root, "先按「🐢 慢速聽」抓清楚重音和音節，再大聲念出來。", "Tap '🐢 Slow' to catch the stress and syllables, then speak clearly.")
     };
     return {
-      cls: "grade-low", title: "🎧 再試一次！別害羞大聲念", stars: 1,
-      msg: "建議先按「🎧 先聽再念」跟著示範發音慢慢念一次。"
+      cls: "grade-low",
+      title: L(root, "🎧 再試一次！別害羞大聲念", "🎧 Try again! Speak up clearly"),
+      stars: 1,
+      msg: L(root, "建議先按「🎧 先聽再念」跟著示範發音慢慢念一次。", "Tap '🎧 Listen & Repeat' and follow the model pronunciation.")
     };
   }
 
@@ -1271,13 +1371,23 @@ SPEAKING_CLIENT_JS = r"""
     var count = scores.length;
     var avg = count ? Math.round(scores.reduce(function (a, b) { return a + b; }, 0) / count) : 0;
     var passed = scores.filter(function (s) { return s >= 80; }).length;
-    el.innerHTML =
-      '<div class="spk-stats-items">' +
-        '<span>📊 本次練習 <b>' + count + '</b> 題</span>' +
-        '<span>平均 <b>' + (count ? avg + ' 分' : '—') + '</b></span>' +
-        '<span>達標(≥80) <b>' + passed + '</b> 題</span>' +
-      '</div>' +
-      (count ? '<button type="button" class="spk-stats-reset" data-spk-act="reset-stats">歸零統計</button>' : '');
+    if (isEn(root)) {
+      el.innerHTML =
+        '<div class="spk-stats-items">' +
+          '<span>📊 Practiced <b>' + count + '</b></span>' +
+          '<span>Avg <b>' + (count ? avg + ' pts' : '—') + '</b></span>' +
+          '<span>Passed(≥80) <b>' + passed + '</b></span>' +
+        '</div>' +
+        (count ? '<button type="button" class="spk-stats-reset" data-spk-act="reset-stats">Reset</button>' : '');
+    } else {
+      el.innerHTML =
+        '<div class="spk-stats-items">' +
+          '<span>📊 本次練習 <b>' + count + '</b> 題</span>' +
+          '<span>平均 <b>' + (count ? avg + ' 分' : '—') + '</b></span>' +
+          '<span>達標(≥80) <b>' + passed + '</b> 題</span>' +
+        '</div>' +
+        (count ? '<button type="button" class="spk-stats-reset" data-spk-act="reset-stats">歸零統計</button>' : '');
+    }
   }
 
   function recordScore(root, score) {
@@ -1296,21 +1406,23 @@ SPEAKING_CLIENT_JS = r"""
   function renderResult(root, res) {
     var box = root.querySelector(".spk-result");
     if (!box) return;
-    var g = gradeInfo(res.score);
+    var g = gradeInfo(res.score, root);
     var starsHtml = "";
     for (var s = 1; s <= 5; s++) {
       starsHtml += s <= g.stars ? "★" : "☆";
     }
+    var en = isEn(root);
     var chipsHtml = res.items.map(function (it) {
       var cls = it.status === "ok" ? "w-ok" : (it.status === "near" ? "w-near" : "w-miss");
       var sub = "";
       if (it.status === "near" && it.heard) {
-        sub = '<span class="spk-chip-sub">聽到 ' + escHtml(it.heard) + '</span>';
+        sub = '<span class="spk-chip-sub">' + (en ? 'heard ' : '聽到 ') + escHtml(it.heard) + '</span>';
       } else if (it.status === "miss") {
-        sub = '<span class="spk-chip-sub">點我聽</span>';
+        sub = '<span class="spk-chip-sub">' + (en ? 'tap' : '點我聽') + '</span>';
       }
       var speakWord = escHtml(it.display.replace(/[^a-zA-Z0-9'\-]/g, "") || it.clean);
-      return '<button type="button" class="spk-chip ' + cls + '" data-spk-word="' + speakWord + '" title="點一下聽這個字的發音">' +
+      var tip = en ? "Tap to hear this word" : "點一下聽這個字的發音";
+      return '<button type="button" class="spk-chip ' + cls + '" data-spk-word="' + speakWord + '" title="' + tip + '">' +
         '<span>' + escHtml(it.display) + '</span>' + sub + '</button>';
     }).join("");
 
@@ -1318,7 +1430,7 @@ SPEAKING_CLIENT_JS = r"""
       '<div class="spk-score-head">' +
         '<div class="spk-stamp ' + g.cls + '">' +
           '<div class="spk-stamp-num">' + res.score + '</div>' +
-          '<div class="spk-stamp-unit">分</div>' +
+          '<div class="spk-stamp-unit">' + (en ? 'pts' : '分') + '</div>' +
         '</div>' +
         '<div class="spk-grade-info">' +
           '<div class="spk-grade-title">' + escHtml(g.title) + '</div>' +
@@ -1327,14 +1439,18 @@ SPEAKING_CLIENT_JS = r"""
         '</div>' +
       '</div>' +
       '<div class="spk-diff-wrap">' +
-        '<div class="spk-diff-hint">逐字檢核（綠＝標準、橘＝接近、紅＝漏念或誤念；點擊任一單字可單獨聽發音）：</div>' +
+        '<div class="spk-diff-hint">' + (en
+          ? 'Word check (Green = Exact, Orange = Close, Red = Missed — tap any word to hear it):'
+          : '逐字檢核（綠＝標準、橘＝接近、紅＝漏念或誤念；點擊任一單字可單獨聽發音）：') + '</div>' +
         '<div class="spk-chips">' + chipsHtml + '</div>' +
       '</div>' +
-      '<div class="spk-heard"><span class="spk-heard-lbl">🎙️ 系統聽到：</span>' + escHtml(res.spoken || "（無）") + '</div>';
+      '<div class="spk-heard"><span class="spk-heard-lbl">' + (en ? '🎙️ Heard:' : '🎙️ 系統聽到：') + '</span>' +
+        escHtml(res.spoken || (en ? "(none)" : "（無）")) + '</div>';
     box.setAttribute("data-scored-cid", root.getAttribute("data-card-id") || "");
     box.classList.add("show");
-    setStatus(root, res.score >= 80 ? "is-done" : "is-warn",
-      "評分完成：" + res.score + " 分！可點「🎙️ 直接開念」立刻重試，或按下方「下一題 ›」。");
+    setStatus(root, res.score >= 80 ? "is-done" : "is-warn", en
+      ? ("Scored: " + res.score + " pts! Tap '🎙️ Speak Now' to retry or 'Next ›' below.")
+      : ("評分完成：" + res.score + " 分！可點「🎙️ 直接開念」立刻重試，或按下方「下一題 ›」。"));
     if (res.score >= 80) playChime("good");
     recordScore(root, res.score);
   }
@@ -1370,7 +1486,9 @@ SPEAKING_CLIENT_JS = r"""
     var mySpeakSeq = state.speakSeq;
     state.speaking = true;
     setStatus(root, "is-speaking",
-      rate < 0.8 ? "🐢 正在慢速示範發音，請仔細聽…" : "🔊 正在先念一次給你聽，請仔細聽…");
+      rate < 0.8
+        ? L(root, "🐢 正在慢速示範發音，請仔細聽…", "🐢 Playing slow pronunciation, listen carefully…")
+        : L(root, "🔊 正在先念一次給你聽，請仔細聽…", "🔊 Playing model pronunciation, listen carefully…"));
 
     var finished = false;
     var started = false;
@@ -1387,7 +1505,7 @@ SPEAKING_CLIENT_JS = r"""
       var curRoot = document.getElementById("spk-root");
       if (!curRoot) return;
       if (thenListen && SR) {
-        setStatus(curRoot, "is-speaking", "✨ 聽完囉！準備開麥，輪到你念了…");
+        setStatus(curRoot, "is-speaking", L(curRoot, "✨ 聽完囉！準備開麥，輪到你念了…", "✨ Your turn! Opening microphone…"));
         state.comboTimer = setTimeout(function () {
           if (!isStillValid()) return;
           playChime("mic");
@@ -1397,7 +1515,9 @@ SPEAKING_CLIENT_JS = r"""
           }, 220);
         }, 400);
       } else {
-        setStatus(curRoot, "", "🎧 示範完成！請點「🎙️ 直接開念」開始念英文，說完馬上評分。");
+        setStatus(curRoot, "", L(curRoot,
+          "🎧 示範完成！請點「🎙️ 直接開念」開始念英文，說完馬上評分。",
+          "🎧 Demo finished! Tap '🎙️ Speak Now' for instant pronunciation scoring."));
       }
     };
 
@@ -1410,7 +1530,10 @@ SPEAKING_CLIENT_JS = r"""
           finished = true;
           clearTimers();
           state.speaking = false;
-          setStatus(document.getElementById("spk-root"), "is-warn", "🔇 瀏覽器暫時封鎖了自動播放，請點下方「🎧 先聽再念」或「🔊 再聽一次」開始！");
+          var cr = document.getElementById("spk-root");
+          setStatus(cr, "is-warn", L(cr,
+            "🔇 瀏覽器暫時封鎖了自動播放，請點下方「🎧 先聽一次 → 自動跟讀」或「🔊 聽示範」開始！",
+            "🔇 Auto-play blocked by browser. Tap '🎧 Listen & Repeat' or '🔊 Listen' to start!"));
         } else {
           onDone();
         }
@@ -1424,7 +1547,10 @@ SPEAKING_CLIENT_JS = r"""
           clearTimers();
           state.speaking = false;
           try { speechSynthesis.cancel(); } catch (e) {}
-          setStatus(document.getElementById("spk-root"), "is-warn", "🔇 瀏覽器需要點一下才能播聲音，請按「🎧 先聽再念」或「🔊 再聽一次」！");
+          var cr2 = document.getElementById("spk-root");
+          setStatus(cr2, "is-warn", L(cr2,
+            "🔇 瀏覽器需要點一下才能播聲音，請按「🎧 先聽一次 → 自動跟讀」或「🔊 聽示範」！",
+            "🔇 Tap '🎧 Listen & Repeat' or '🔊 Listen' to play audio!"));
         }
       }, 1050);
     }
@@ -1450,9 +1576,13 @@ SPEAKING_CLIENT_JS = r"""
           var errCode = ev && ev.error ? ev.error : "";
           var cur = document.getElementById("spk-root");
           if (errCode === "not-allowed" || isAuto) {
-            setStatus(cur, "is-warn", "🔇 瀏覽器暫時封鎖了自動播放，請點「🎧 先聽再念」或「🔊 再聽一次」開始！");
+            setStatus(cur, "is-warn", L(cur,
+              "🔇 瀏覽器暫時封鎖了自動播放，請點「🎧 先聽一次 → 自動跟讀」或「🔊 聽示範」開始！",
+              "🔇 Auto-play blocked. Tap '🎧 Listen & Repeat' or '🔊 Listen' to start!"));
           } else if (errCode !== "canceled" && errCode !== "interrupted") {
-            setStatus(cur, "is-warn", "示範發音暫時無法播放，請直接點「🎙️ 直接開念」或再按一次示範。");
+            setStatus(cur, "is-warn", L(cur,
+              "示範發音暫時無法播放，請直接點「🎙️ 直接開念」或再按一次示範。",
+              "Audio playback unavailable right now. Tap '🎙️ Speak Now' or try again."));
           }
         };
         speechSynthesis.speak(u);
@@ -1461,7 +1591,10 @@ SPEAKING_CLIENT_JS = r"""
         finished = true;
         clearTimers();
         state.speaking = false;
-        setStatus(document.getElementById("spk-root"), "is-warn", "請點「🎧 先聽再念」或「🔊 再聽一次」聽示範發音。");
+        var cr3 = document.getElementById("spk-root");
+        setStatus(cr3, "is-warn", L(cr3,
+          "請點「🎧 先聽一次 → 自動跟讀」或「🔊 聽示範」聽示範發音。",
+          "Tap '🎧 Listen & Repeat' or '🔊 Listen' to hear pronunciation."));
       }
     }, 55);
   }
@@ -1471,7 +1604,9 @@ SPEAKING_CLIENT_JS = r"""
     opts = opts || {};
     if (!root) return;
     if (!SR) {
-      setStatus(root, "is-warn", "此瀏覽器不支援即時語音辨識，建議改用 Chrome、Edge 或 Safari。");
+      setStatus(root, "is-warn", L(root,
+        "此瀏覽器不支援即時語音辨識，建議改用 Chrome、Edge 或 Safari。",
+        "Speech recognition is not supported in this browser. Please use Chrome, Edge, or Safari."));
       return;
     }
 
@@ -1519,8 +1654,10 @@ SPEAKING_CLIENT_JS = r"""
         var cur = document.getElementById("spk-root");
         state.listening = true;
         setMicBtnUI(cur, true);
-        setStatus(cur, "is-listening", "🎙️ 正在聆聽… 請大聲念出英文（說完自動馬上評分）");
-        setInterim(cur, true, "正在等你開口念…");
+        setStatus(cur, "is-listening", L(cur,
+          "🎙️ 正在聆聽… 請大聲念出英文（說完自動馬上評分）",
+          "🎙️ Listening… Speak clearly (instant scoring when you finish)"));
+        setInterim(cur, true, L(cur, "正在等你開口念…", "Waiting for your voice…"));
       };
 
       rec.onresult = function (ev) {
@@ -1553,17 +1690,18 @@ SPEAKING_CLIENT_JS = r"""
         hadError = true;
         var code = ev && ev.error ? ev.error : "";
         if (code === "aborted") return;
-        var msg = "語音辨識發生錯誤，請再試一次。";
+        var curE = document.getElementById("spk-root");
+        var msg = L(curE, "語音辨識發生錯誤，請再試一次。", "Speech recognition error. Please try again.");
         if (code === "not-allowed" || code === "service-not-allowed") {
-          msg = "無法使用麥克風！請在瀏覽器網址列允許麥克風權限後再試一次。";
+          msg = L(curE, "無法使用麥克風！請在瀏覽器網址列允許麥克風權限後再試一次。", "Microphone blocked! Please allow microphone permission in your browser and retry.");
         } else if (code === "no-speech") {
-          msg = "沒有聽到聲音喔！請靠近麥克風再大聲念一次。";
+          msg = L(curE, "沒有聽到聲音喔！請靠近麥克風再大聲念一次。", "No speech detected! Move closer to the mic and speak clearly.");
         } else if (code === "audio-capture") {
-          msg = "找不到麥克風裝置，請確認耳機或麥克風是否已接好。";
+          msg = L(curE, "找不到麥克風裝置，請確認耳機或麥克風是否已接好。", "No microphone found. Please check your mic or headset.");
         } else if (code === "network") {
-          msg = "語音辨識需要網路連線，請檢查網路狀態後再試。";
+          msg = L(curE, "語音辨識需要網路連線，請檢查網路狀態後再試。", "Network error. Please check your internet connection and retry.");
         }
-        setStatus(document.getElementById("spk-root"), "is-warn", msg);
+        setStatus(curE, "is-warn", msg);
       };
 
       rec.onend = function () {
@@ -1595,7 +1733,9 @@ SPEAKING_CLIENT_JS = r"""
           var res = evaluateBest(variants, candidates);
           if (res) renderResult(cur, res);
         } else if (!hadError) {
-          setStatus(cur, "is-warn", "沒有偵測到語音，請再點一次「🎙️ 直接開念」並大聲念出英文。");
+          setStatus(cur, "is-warn", L(cur,
+            "沒有偵測到語音，請再點一次「🎙️ 直接開念」並大聲念出英文。",
+            "No voice detected. Tap '🎙️ Speak Now' and speak aloud."));
         }
       };
 
@@ -1607,9 +1747,13 @@ SPEAKING_CLIENT_JS = r"""
         state.listening = false;
         setMicBtnUI(curRoot0, false);
         if (opts.fromAutoCombo) {
-          setStatus(curRoot0, "is-warn", "🎙️ 聽完示範了！請點下方「🎙️ 直接開念」開始念英文（此瀏覽器需要手動點麥克風）。");
+          setStatus(curRoot0, "is-warn", L(curRoot0,
+            "🎙️ 聽完示範了！請點下方「🎙️ 直接開念」開始念英文（此瀏覽器需要手動點麥克風）。",
+            "🎙️ Demo done! Tap '🎙️ Speak Now' to start (this browser requires a tap to open the mic)."));
         } else {
-          setStatus(curRoot0, "is-warn", "無法啟動麥克風，請重新點擊「🎙️ 直接開念」試試看。");
+          setStatus(curRoot0, "is-warn", L(curRoot0,
+            "無法啟動麥克風，請重新點擊「🎙️ 直接開念」試試看。",
+            "Could not start microphone. Please tap '🎙️ Speak Now' again."));
         }
       }
     }
@@ -1760,7 +1904,9 @@ SPEAKING_CLIENT_JS = r"""
             }
           }, 220);
         } else {
-          setStatus(root, "", "🎧 點「🎧 先聽一次 → 自動跟讀」或「🔊 再聽一次」先聽示範，再開口跟讀！");
+          setStatus(root, "", L(root,
+            "🎧 點「🎧 先聽一次 → 自動跟讀」先聽示範再跟讀，或點「🔊 聽示範」／「🎙️ 直接開念」！",
+            "🎧 Tap '🎧 Listen & Repeat' to hear & follow, or tap '🔊 Listen' / '🎙️ Speak Now'!"));
         }
       }
     }
@@ -1773,7 +1919,7 @@ SPEAKING_INIT_HTML = f"""
 <script>
 (function () {{
   var p = window.parent;
-  if (!p || p.__vspkVer === 2) return;
+  if (!p || p.__vspkVer === 3) return;
   try {{
     var s = p.document.createElement('script');
     s.textContent = {json.dumps(SPEAKING_CLIENT_JS)};
@@ -1793,7 +1939,7 @@ def speaking_init():
 def speaking_mount_card(card_id):
     cid_js = json.dumps(card_id)
     components.html(
-        f"<script>(function(){{var n=0;function go(){{try{{if(window.parent&&window.parent.__vspkVer===2&&window.parent.__vspkMount){{window.parent.__vspkMount({cid_js});return;}}}}catch(e){{}}if(++n<25)setTimeout(go,50);}}go();}})();</script>",
+        f"<script>(function(){{var n=0;function go(){{try{{if(window.parent&&window.parent.__vspkVer===3&&window.parent.__vspkMount){{window.parent.__vspkMount({cid_js});return;}}}}catch(e){{}}if(++n<25)setTimeout(go,50);}}go();}})();</script>",
         height=0,
     )
 
@@ -1842,12 +1988,22 @@ def render_speaking_stage(card_id, speak_text, variants, accent_lang, auto_speak
     """在索引筆記卡內渲染『先念一次示範 ＋ 說完馬上評分』互動區。"""
     t_attr = html.escape(speak_text, quote=True)
     v_attr = html.escape(json.dumps(variants, ensure_ascii=False), quote=True)
-    cid_attr = html.escape(card_id, quote=True)
+    cid_attr = html.escape(f"{card_id}|{UI_LANG}", quote=True)
     sk_attr = html.escape(stats_key, quote=True)
-    init_status = "🎧 準備先念一次給你聽…" if auto_speak else "🎧 點「🎧 先聽一次 → 自動跟讀」先聽示範再跟讀，或點「🔊 聽示範」／「🎙️ 直接開念」！"
+    init_status = (
+        tr("🎧 準備先念一次給你聽…", "🎧 Getting ready to play pronunciation…")
+        if auto_speak else
+        tr("🎧 點「🎧 先聽一次 → 自動跟讀」先聽示範再跟讀，或點「🔊 聽示範」／「🎙️ 直接開念」！",
+           "🎧 Tap '🎧 Listen & Repeat' to hear & follow, or tap '🔊 Listen' / '🎙️ Speak Now'!")
+    )
+    unsup_html = tr(
+        "⚠️ 目前使用的瀏覽器不支援即時語音辨識。建議改用 <b>Chrome、Edge 或 Safari</b> 開啟本頁，即可體驗「說完馬上評分」（示範發音仍可正常收聽）。",
+        "⚠️ Instant speech recognition is not supported in this browser. Please open this page in <b>Chrome, Edge, or Safari</b> for live scoring (audio playback still works)."
+    )
     st.markdown(
         f'<div id="spk-root" class="spk-root"'
         f' data-card-id="{cid_attr}"'
+        f' data-ui-lang="{UI_LANG}"'
         f' data-speak-text="{t_attr}"'
         f' data-variants="{v_attr}"'
         f' data-accent="{html.escape(accent_lang, quote=True)}"'
@@ -1858,23 +2014,21 @@ def render_speaking_stage(card_id, speak_text, variants, accent_lang, auto_speak
         f'  {body_html}'
         f'  <div class="spk-status"><span class="spk-dot"></span><span>{html.escape(init_status)}</span></div>'
         f'  <div class="spk-controls">'
-        f'    <button type="button" class="spk-btn spk-btn-primary" data-spk-act="combo">🎧 先聽一次 → 自動跟讀</button>'
-        f'    <button type="button" class="spk-btn spk-btn-mic" data-spk-act="mic">🎙️ 直接開念</button>'
-        f'    <button type="button" class="spk-btn" data-spk-act="listen">🔊 聽示範</button>'
-        f'    <button type="button" class="spk-btn" data-spk-act="slow">🐢 慢速聽</button>'
+        f'    <button type="button" class="spk-btn spk-btn-primary" data-spk-act="combo">{tr("🎧 先聽一次 → 自動跟讀", "🎧 Listen & Repeat")}</button>'
+        f'    <button type="button" class="spk-btn spk-btn-mic" data-spk-act="mic">{tr("🎙️ 直接開念", "🎙️ Speak Now")}</button>'
+        f'    <button type="button" class="spk-btn" data-spk-act="listen">{tr("🔊 聽示範", "🔊 Listen")}</button>'
+        f'    <button type="button" class="spk-btn" data-spk-act="slow">{tr("🐢 慢速聽", "🐢 Slow")}</button>'
         f'  </div>'
-        f'  <div class="spk-unsupported" style="display:none;">'
-        f'    ⚠️ 目前使用的瀏覽器不支援即時語音辨識。建議改用 <b>Chrome、Edge 或 Safari</b> 開啟本頁，即可體驗「說完馬上評分」（示範發音仍可正常收聽）。'
-        f'  </div>'
+        f'  <div class="spk-unsupported" style="display:none;">{unsup_html}</div>'
         f'  <div class="spk-interim">'
-        f'    <div class="spk-interim-lbl">🔴 即時辨識中（說完自動評分）</div>'
+        f'    <div class="spk-interim-lbl">{tr("🔴 即時辨識中（說完自動評分）", "🔴 Listening (instant scoring when done)")}</div>'
         f'    <div class="spk-interim-text"></div>'
         f'  </div>'
         f'  <div class="spk-result" data-cid="{cid_attr}"></div>'
         f'</div>',
         unsafe_allow_html=True,
     )
-    speaking_mount_card(card_id)
+    speaking_mount_card(f"{card_id}|{UI_LANG}")
 
 
 # ---------------------------------------------------------------------
@@ -2295,21 +2449,21 @@ APP_PASSWORD = str(st.secrets.get("app_password", ""))
 ADMIN_PASSWORD = str(st.secrets.get("admin_password", ""))
 
 if APP_PASSWORD and not st.session_state.get("_authed"):
-    render_app_header("🔒 我愛背單字")
-    pw = st.text_input("請輸入密碼：", type="password")
+    render_app_header("🔒 我愛背單字", "🔒 Vocab Master")
+    pw = st.text_input(tr("請輸入密碼：", "Enter password:"), type="password")
     if pw:
         if hmac.compare_digest(pw.encode(), APP_PASSWORD.encode()):
             st.session_state["_authed"] = True
             st.rerun()
         else:
-            st.error("密碼錯誤")
+            st.error(tr("密碼錯誤", "Incorrect password"))
     st.stop()
 
 try:
     gs_client = init_gsheets_client()
     user_ws = get_active_worksheet(gs_client, st.secrets["sheet_url"], USER_SHEET_NAME)
 except Exception as e:
-    st.error(f"連線 Google 試算表發生錯誤：{e}")
+    st.error(tr(f"連線 Google 試算表發生錯誤：{e}", f"Failed to connect to Google Sheets: {e}"))
     st.stop()
 
 # ---------------------------------------------------------------------
@@ -2322,14 +2476,18 @@ if not st.session_state.get("current_user"):
     qp_rt = _get_qp("_rt").strip()
     if qp_rt:
         _set_qp("_rt", "")
-        with st.spinner("驗證本機登入狀態…"):
+        with st.spinner(tr("驗證本機登入狀態…", "Verifying saved session…")):
             try:
                 tok_res = login_user_with_token(user_ws, qp_rt)
             except Exception:
                 tok_res = None
         if tok_res:
             canon, prog, srs, pin_hash = tok_res
-            msg = f"歡迎回來，{canon}！已自動接續你上次的學習進度。" if prog else f"歡迎回來，{canon}！"
+            msg = (
+                tr(f"歡迎回來，{canon}！已自動接續你上次的學習進度。", f"Welcome back, {canon}! Your previous progress has been restored.")
+                if prog else
+                tr(f"歡迎回來，{canon}！", f"Welcome back, {canon}!")
+            )
             activate_user_session(canon, prog, srs, pin_hash, remember=True, welcome_msg=msg)
             st.rerun()
         else:
@@ -2363,106 +2521,161 @@ if not st.session_state.get("current_user"):
         }})();
         </script>""", height=0)
 
-    render_app_header("📚 我愛背單字")
+    render_app_header("📚 我愛背單字", "📚 Vocab Master")
     with st.container(border=True):
         st.markdown(
             "<div class='fc-head'>"
-            "  <div class='fc-meta'><span>USER LOGIN</span><span>專屬雲端進度</span></div>"
-            "  <div class='fc-word' style='font-size:clamp(24px,6vw,30px)'>輸入暱稱與 4 碼 PIN</div>"
+            f"  <div class='fc-meta'><span>USER LOGIN</span><span>{tr('專屬雲端進度', 'Cloud Sync')}</span></div>"
+            f"  <div class='fc-word' style='font-size:clamp(24px,6vw,30px)'>{tr('輸入暱稱與 4 碼 PIN', 'Enter Nickname & 4-Digit PIN')}</div>"
             "</div>",
             unsafe_allow_html=True
         )
-        st.caption("每位使用者的背誦位置、拼字測驗與 0～5 顆星熟練度都會獨立存在雲端，並由 4 碼數字 PIN 保護，避免誤登他人帳號。")
+        st.caption(tr(
+            "每位使用者的背誦位置、拼字測驗與 0～5 顆星熟練度都會獨立存在雲端，並由 4 碼數字 PIN 保護，避免誤登他人帳號。",
+            "Your flashcards, spelling quizzes, speaking practice, and 0–5★ mastery are saved per account and protected by a 4-digit PIN."
+        ))
 
-        tab_login, tab_reg = st.tabs(["🔑 登入（已有暱稱）", "✨ 首次建立暱稱"])
+        tab_login, tab_reg = st.tabs([
+            tr("🔑 登入（已有暱稱）", "🔑 Sign In"),
+            tr("✨ 首次建立暱稱", "✨ Create Account"),
+        ])
 
         with tab_login:
             with st.form("nick_login_form"):
-                nick_in = st.text_input("你的暱稱", placeholder="例如：小明、Amy", max_chars=20)
-                pin_in = st.text_input("4 碼數字 PIN", type="password", max_chars=4, placeholder="請輸入 4 位數字")
-                rem_in = st.checkbox("在此裝置記住我（共用電腦／平板請勿勾選）", value=False)
-                go_login = st.form_submit_button("登入學習", type="primary", **W_FORM)
+                nick_in = st.text_input(
+                    tr("你的暱稱", "Nickname"),
+                    placeholder=tr("例如：小明、Amy", "e.g., Alex, Amy"),
+                    max_chars=20,
+                )
+                pin_in = st.text_input(
+                    tr("4 碼數字 PIN", "4-Digit PIN"),
+                    type="password",
+                    max_chars=4,
+                    placeholder=tr("請輸入 4 位數字", "Enter 4 digits"),
+                )
+                rem_in = st.checkbox(
+                    tr("在此裝置記住我（共用電腦／平板請勿勾選）", "Remember me on this device (uncheck on shared devices)"),
+                    value=False,
+                )
+                go_login = st.form_submit_button(tr("登入學習", "Sign In"), type="primary", **W_FORM)
             if go_login:
                 clean_nick = re.sub(r"\s+", " ", (nick_in or "").strip())
                 pin_s = (pin_in or "").strip()
                 if not clean_nick or clean_nick == ADMIN_SENTINEL:
-                    st.warning("請先輸入暱稱。")
+                    st.warning(tr("請先輸入暱稱。", "Please enter a nickname."))
                 elif not PIN_RE.fullmatch(pin_s):
-                    st.warning("PIN 請輸入剛好 4 位數字（0～9）。")
+                    st.warning(tr("PIN 請輸入剛好 4 位數字（0～9）。", "PIN must be exactly 4 digits (0–9)."))
                 else:
-                    with st.spinner(f"驗證「{clean_nick}」的登入資訊…"):
+                    with st.spinner(tr(f"驗證「{clean_nick}」的登入資訊…", f"Signing in as {clean_nick}…")):
                         try:
                             ok, code, payload = login_user_with_pin(user_ws, clean_nick, pin_s)
                         except Exception as e:
-                            st.error(f"登入失敗：{e}")
+                            st.error(tr(f"登入失敗：{e}", f"Sign-in failed: {e}"))
                             st.stop()
                     if ok:
                         canon, prog, srs, pin_hash = payload
                         if code == "bound":
-                            msg = f"已為「{canon}」綁定新的 4 碼 PIN，歡迎回來！"
+                            msg = tr(f"已為「{canon}」綁定新的 4 碼 PIN，歡迎回來！", f"New 4-digit PIN linked for {canon}. Welcome back!")
                         elif prog:
-                            msg = f"歡迎回來，{canon}！已自動接續你上次的學習進度。"
+                            msg = tr(f"歡迎回來，{canon}！已自動接續你上次的學習進度。", f"Welcome back, {canon}! Your progress has been restored.")
                         else:
-                            msg = f"歡迎回來，{canon}！"
+                            msg = tr(f"歡迎回來，{canon}！", f"Welcome back, {canon}!")
                         activate_user_session(canon, prog, srs, pin_hash, remember=rem_in, welcome_msg=msg)
                         st.rerun()
                     elif code == "not_found":
-                        st.warning(f"找不到暱稱「{clean_nick}」。如果是第一次使用，請切到右邊「✨ 首次建立暱稱」分頁建立帳號！")
+                        st.warning(tr(
+                            f"找不到暱稱「{clean_nick}」。如果是第一次使用，請切到右邊「✨ 首次建立暱稱」分頁建立帳號！",
+                            f"Nickname '{clean_nick}' not found. First time here? Switch to the '✨ Create Account' tab!"
+                        ))
                     elif code == "wrong_pin":
-                        st.error("4 碼 PIN 不正確。若與他人撞名請換暱稱建立；若忘記 PIN 可請老師到「學生管理」幫忙重設。")
+                        st.error(tr(
+                            "4 碼 PIN 不正確。若與他人撞名請換暱稱建立；若忘記 PIN 可請老師到「學生管理」幫忙重設。",
+                            "Incorrect 4-digit PIN. If you forgot your PIN, ask your teacher to reset it."
+                        ))
                     else:
-                        st.warning("請確認暱稱與 4 碼數字 PIN 格式正確。")
+                        st.warning(tr("請確認暱稱與 4 碼數字 PIN 格式正確。", "Please check your nickname and 4-digit PIN."))
 
         with tab_reg:
             with st.form("nick_register_form"):
-                reg_nick = st.text_input("設定你的暱稱", placeholder="例如：小明05、Amy（建議加座號避免撞名）", max_chars=20)
-                reg_pin1 = st.text_input("設定 4 碼數字 PIN", type="password", max_chars=4, placeholder="4 位數字，例如生日 0512")
-                reg_pin2 = st.text_input("再次確認 4 碼 PIN", type="password", max_chars=4, placeholder="再輸入一次相同的 4 位數字")
-                rem_reg = st.checkbox("在此裝置記住我（共用電腦／平板請勿勾選）", value=False, key="rem_reg_chk")
-                go_reg = st.form_submit_button("建立並開始學習", type="primary", **W_FORM)
+                reg_nick = st.text_input(
+                    tr("設定你的暱稱", "Choose a Nickname"),
+                    placeholder=tr("例如：小明05、Amy（建議加座號避免撞名）", "e.g., Alex05, Amy"),
+                    max_chars=20,
+                )
+                reg_pin1 = st.text_input(
+                    tr("設定 4 碼數字 PIN", "Create 4-Digit PIN"),
+                    type="password",
+                    max_chars=4,
+                    placeholder=tr("4 位數字，例如生日 0512", "4 digits, e.g., 0512"),
+                )
+                reg_pin2 = st.text_input(
+                    tr("再次確認 4 碼 PIN", "Confirm 4-Digit PIN"),
+                    type="password",
+                    max_chars=4,
+                    placeholder=tr("再輸入一次相同的 4 位數字", "Re-enter the same 4 digits"),
+                )
+                rem_reg = st.checkbox(
+                    tr("在此裝置記住我（共用電腦／平板請勿勾選）", "Remember me on this device (uncheck on shared devices)"),
+                    value=False,
+                    key="rem_reg_chk",
+                )
+                go_reg = st.form_submit_button(tr("建立並開始學習", "Create & Start Learning"), type="primary", **W_FORM)
             if go_reg:
                 clean_nick = re.sub(r"\s+", " ", (reg_nick or "").strip())
                 p1, p2 = (reg_pin1 or "").strip(), (reg_pin2 or "").strip()
                 if not clean_nick or clean_nick == ADMIN_SENTINEL:
-                    st.warning("請先輸入暱稱。")
+                    st.warning(tr("請先輸入暱稱。", "Please enter a nickname."))
                 elif not PIN_RE.fullmatch(p1):
-                    st.warning("PIN 請設定剛好 4 位數字（0～9）。")
+                    st.warning(tr("PIN 請設定剛好 4 位數字（0～9）。", "PIN must be exactly 4 digits (0–9)."))
                 elif p1 != p2:
-                    st.warning("兩次輸入的 4 碼 PIN 不一致，請重新確認。")
+                    st.warning(tr("兩次輸入的 4 碼 PIN 不一致，請重新確認。", "The two PINs do not match."))
                 else:
-                    with st.spinner(f"建立「{clean_nick}」的專屬雲端進度…"):
+                    with st.spinner(tr(f"建立「{clean_nick}」的專屬雲端進度…", f"Creating account for {clean_nick}…")):
                         try:
                             ok, code, payload = register_user_with_pin(user_ws, clean_nick, p1)
                         except Exception as e:
-                            st.error(f"建立失敗：{e}")
+                            st.error(tr(f"建立失敗：{e}", f"Account creation failed: {e}"))
                             st.stop()
                     if ok:
                         canon, prog, srs, pin_hash = payload
                         activate_user_session(
                             canon, prog, srs, pin_hash, remember=rem_reg,
-                            welcome_msg=f"已建立新帳號「{canon}」，進度與熟練度都會獨立儲存！（跨裝置請輸入相同暱稱與 4 碼 PIN）",
+                            welcome_msg=tr(
+                                f"已建立新帳號「{canon}」，進度與熟練度都會獨立儲存！（跨裝置請輸入相同暱稱與 4 碼 PIN）",
+                                f"Account '{canon}' created! Use the same nickname and 4-digit PIN on any device."
+                            ),
                         )
                         st.rerun()
                     elif code == "exists":
-                        st.error(f"暱稱「{clean_nick}」已經有人使用囉！如果是你本人，請切回左邊「🔑 登入」；如果是撞名，請換一個暱稱（例如加上班級或座號）。")
+                        st.error(tr(
+                            f"暱稱「{clean_nick}」已經有人使用囉！如果是你本人，請切回左邊「🔑 登入」；如果是撞名，請換一個暱稱（例如加上班級或座號）。",
+                            f"Nickname '{clean_nick}' is already taken. Switch to '🔑 Sign In' if it's yours, or pick another name."
+                        ))
                     else:
-                        st.warning("請確認暱稱與 4 碼數字 PIN 格式正確。")
+                        st.warning(tr("請確認暱稱與 4 碼數字 PIN 格式正確。", "Please check your nickname and 4-digit PIN."))
 
     # 維護者入口直接放在登入頁下方，不用先建假學生暱稱就能進後台
-    with st.expander("🔧 維護者登入（管理單字庫／文章／學生）"):
+    with st.expander(tr("🔧 維護者登入（管理單字庫／文章／學生）", "🔧 Teacher / Admin Login")):
         if ADMIN_PASSWORD:
             with st.form("admin_direct_login"):
-                apw0 = st.text_input("維護者密碼", type="password", placeholder="請輸入 Secrets 裡的 admin_password")
-                go_admin = st.form_submit_button("以維護者身分進入", type="primary", **W_FORM)
+                apw0 = st.text_input(
+                    tr("維護者密碼", "Admin Password"),
+                    type="password",
+                    placeholder=tr("請輸入 Secrets 裡的 admin_password", "Enter admin password"),
+                )
+                go_admin = st.form_submit_button(tr("以維護者身分進入", "Enter Admin Mode"), type="primary", **W_FORM)
             if go_admin:
                 if hmac.compare_digest(apw0.encode(), ADMIN_PASSWORD.encode()):
                     enter_admin_direct()
                     st.rerun()
                 else:
-                    st.error("維護者密碼錯誤")
+                    st.error(tr("維護者密碼錯誤", "Incorrect admin password"))
         else:
-            st.caption("目前 Secrets 尚未設定 `admin_password`，點下方可直接進入管理（建議之後到 Streamlit Secrets 新增一行 `admin_password = \"你的密碼\"` 上鎖）。")
-            if st.button("以維護者身分直接進入", type="primary", **W_BTN, key="admin_direct_nopw"):
+            st.caption(tr(
+                "目前 Secrets 尚未設定 `admin_password`，點下方可直接進入管理（建議之後到 Streamlit Secrets 新增一行 `admin_password = \"你的密碼\"` 上鎖）。",
+                "`admin_password` is not set in Secrets yet. Click below to enter Admin Mode directly."
+            ))
+            if st.button(tr("以維護者身分直接進入", "Enter Admin Mode"), type="primary", **W_BTN, key="admin_direct_nopw"):
                 enter_admin_direct()
                 st.rerun()
 
@@ -2489,23 +2702,24 @@ elif st.session_state.pop("_clear_tok_ls", False):
 
 current_user = st.session_state["current_user"]
 is_admin_only = (current_user == ADMIN_SENTINEL)
-display_user = "維護者" if is_admin_only else current_user
+display_user = tr("維護者", "Admin") if is_admin_only else current_user
 is_admin = is_admin_only or (not ADMIN_PASSWORD) or bool(st.session_state.get("_is_admin"))
 MENUS = ADMIN_MENUS if is_admin else STUDENT_MENUS
 
 # ---------------------------------------------------------------------
-# 頂部標題 ＋ 護眼模式切換 ＋ 使用者狀態列（登出切換／手動同步／維護者徽章）
+# 頂部標題 ＋ 護眼模式切換 ＋ 語言切換 ＋ 使用者狀態列
 # ---------------------------------------------------------------------
-render_app_header("📚 我愛背單字")
+render_app_header("📚 我愛背單字", "📚 Vocab Master")
 
 with st.container(key="user_bar"):
     if is_admin_only:
         ub1, ub2 = st.columns([3.8, 1.4])
         ub1.markdown(
-            "<span class='admin-pill' style='margin-left:0; padding:4px 11px; font-size:13px;'>🔧 維護者模式（不計入學生名單）</span>",
+            f"<span class='admin-pill' style='margin-left:0; padding:4px 11px; font-size:13px;'>"
+            f"{tr('🔧 維護者模式（不計入學生名單）', '🔧 Admin Mode (not listed as student)')}</span>",
             unsafe_allow_html=True,
         )
-        if ub2.button("退出維護者", key="btn_switch_user", **W_BTN):
+        if ub2.button(tr("退出維護者", "Exit Admin"), key="btn_switch_user", **W_BTN):
             _clear_session_learning_state()
             st.session_state["_is_admin"] = False
             st.session_state.pop("current_user", None)
@@ -2514,21 +2728,32 @@ with st.container(key="user_bar"):
         ub1, ub2, ub3 = st.columns([3, 1.2, 1.2])
         _dirty = bool(st.session_state.get("_user_dirty"))
         _dot_cls = "user-dot dirty" if _dirty else "user-dot"
-        _sync_tip = "尚有未同步進度" if _dirty else "雲端已同步"
-        _admin_tag = "<span class='admin-pill'>🔧 維護者</span>" if (ADMIN_PASSWORD and is_admin) else ""
+        _sync_tip = tr("尚有未同步進度", "Unsynced changes") if _dirty else tr("雲端已同步", "Synced to cloud")
+        _admin_tag = f"<span class='admin-pill'>{tr('🔧 維護者', '🔧 Admin')}</span>" if (ADMIN_PASSWORD and is_admin) else ""
         ub1.markdown(
             f"<span class='user-pill' title='{_sync_tip}'><span class='{_dot_cls}'></span>👤 {html.escape(str(current_user))}</span>{_admin_tag}",
             unsafe_allow_html=True,
         )
-        if ub2.button("💾 同步進度", key="btn_sync_now", **W_BTN, help="立刻將目前的背誦位置與熟練度寫入雲端"):
-            with st.spinner("同步中…"):
+        if ub2.button(
+            tr("💾 同步進度", "💾 Sync"),
+            key="btn_sync_now",
+            **W_BTN,
+            help=tr("立刻將目前的背誦位置與熟練度寫入雲端", "Save your current progress and mastery to the cloud now"),
+        ):
+            with st.spinner(tr("同步中…", "Syncing…")):
                 ok = flush_user_profile(force=True)
             if ok:
-                st.session_state["_flash"] = f"「{current_user}」的學習進度已同步到雲端！"
+                st.session_state["_flash"] = tr(
+                    f"「{current_user}」的學習進度已同步到雲端！",
+                    f"Progress for '{current_user}' synced to cloud!",
+                )
             else:
-                st.session_state["_warn"] = "同步失敗（網路或 Google 限速），請稍後再試。"
+                st.session_state["_warn"] = tr(
+                    "同步失敗（網路或 Google 限速），請稍後再試。",
+                    "Sync failed (network or Google rate limit). Please try again shortly.",
+                )
             st.rerun()
-        if ub3.button("登出 / 切換", key="btn_switch_user", **W_BTN):
+        if ub3.button(tr("登出 / 切換", "Sign Out"), key="btn_switch_user", **W_BTN):
             flush_user_profile(force=False)
             _clear_session_learning_state()
             st.session_state.pop("current_user", None)
@@ -2540,7 +2765,7 @@ with st.container(key="user_bar"):
 
 def top_choice(label, options, key):
     """頁面頂端的橫向選單；舊版 Streamlit 沒有 segmented_control 就退回橫向單選。"""
-    fmt = lambda v: SHORT_LABEL.get(v, v)
+    fmt = lbl_opt
     if hasattr(st, "segmented_control"):
         if key in st.session_state and st.session_state[key] not in options:
             fallback = st.session_state.get(f"_last_{key}", options[0])
@@ -2557,13 +2782,16 @@ def top_choice(label, options, key):
 
 prev_menu = st.session_state.get("_last_menu_sel")
 prev_level = st.session_state.get("_last_level_sel")
-main_menu = top_choice("功能", MENUS, "menu_sel")
-selected_level = top_choice("級別", LEVELS, "level_sel")
+main_menu = top_choice(tr("功能", "Section"), MENUS, "menu_sel")
+selected_level = top_choice(tr("級別", "Level"), LEVELS, "level_sel")
 st.session_state["_last_menu_sel"], st.session_state["_last_level_sel"] = main_menu, selected_level
 
 if ((prev_menu and prev_menu != main_menu) or (prev_level and prev_level != selected_level)) and st.session_state.get("_user_dirty"):
     if not flush_user_profile(force=True):
-        st.session_state["_warn"] = "進度同步失敗（網路或 Google 限速），資料仍暫存在本機，稍後會自動重試。"
+        st.session_state["_warn"] = tr(
+            "進度同步失敗（網路或 Google 限速），資料仍暫存在本機，稍後會自動重試。",
+            "Cloud sync failed. Your progress is still kept locally and will retry soon.",
+        )
 
 if main_menu in ("背誦單字", "我是拼字王", "口說王"):
     speech_init()
@@ -2710,19 +2938,29 @@ def ensure_flash_long(queue, idx, ahead=8):
 
 
 try:
-    with st.spinner("⏳ 正在從雲端載入單字資料庫..."):
+    with st.spinner(tr("⏳ 正在從雲端載入單字資料庫...", "⏳ Loading vocabulary from cloud...")):
         active_worksheet = get_active_worksheet(gs_client, st.secrets["sheet_url"], current_sheet_name)
         df_vocab = load_vocab_dataframe(active_worksheet, current_sheet_name)
 except Exception as e:
-    st.error(f"連線或讀取 Google 試算表發生錯誤：{e}")
+    st.error(tr(f"連線或讀取 Google 試算表發生錯誤：{e}", f"Error loading Google Sheet: {e}"))
     st.stop()
 
 unique_words = df_vocab.attrs.get("unique_words", 0)
+_lv_disp = lbl_opt(selected_level)
 if main_menu in ("新增單字", "字彙管理"):
-    st.metric(label=f"{selected_level}　雲端單字量", value=f"{unique_words} 個單字／{len(df_vocab)} 筆",
-              help="「筆」= 資料列數；同一個單字有多個詞性、或出現在不同單元時，會算多筆。")
+    st.metric(
+        label=tr(f"{selected_level}　雲端單字量", f"{_lv_disp} · Cloud Vocabulary"),
+        value=tr(f"{unique_words} 個單字／{len(df_vocab)} 筆", f"{unique_words} words / {len(df_vocab)} entries"),
+        help=tr(
+            "「筆」= 資料列數；同一個單字有多個詞性、或出現在不同單元時，會算多筆。",
+            "Entries = rows in sheet (a word with multiple parts of speech or units counts as multiple entries)."
+        ),
+    )
 elif main_menu != "學生管理":
-    st.caption(f"{selected_level}　共 {unique_words} 個單字／{len(df_vocab)} 筆")
+    st.caption(tr(
+        f"{selected_level}　共 {unique_words} 個單字／{len(df_vocab)} 筆",
+        f"{_lv_disp} · {unique_words} words / {len(df_vocab)} entries",
+    ))
 
 
 # ---------------------------------------------------------------------
@@ -2995,15 +3233,34 @@ def _count_maps(df):
     return sem_c, unit_c
 
 
+def _disp_sem(v):
+    if not IS_EN:
+        return v
+    if v == ALL_SEM:
+        return LABEL_EN[ALL_SEM]
+    return f"{SEM_EN[v]} ({v})" if v in SEM_EN else v
+
+
+def _disp_unit(v):
+    if not IS_EN:
+        return v
+    if v == ALL_UNIT:
+        return LABEL_EN[ALL_UNIT]
+    if v in LESSON_NO:
+        return f"Lesson {LESSON_NO[v]}"
+    n = parse_lesson_number(v)
+    return f"Lesson {n}" if n < 10**8 else v
+
+
 def sem_label_fn(df):
     sem_c, _ = _count_maps(df)
-    return lambda v: f"{v} ({len(df)})" if v == ALL_SEM else f"{v} ({sem_c.get(v, 0)})"
+    return lambda v: f"{_disp_sem(v)} ({len(df)})" if v == ALL_SEM else f"{_disp_sem(v)} ({sem_c.get(v, 0)})"
 
 
 def unit_label_fn(df, sem):
     _, unit_c = _count_maps(df)
     total = len(df) if sem == ALL_SEM else sum(n for (a, _b), n in unit_c.items() if a == sem)
-    return lambda v: f"{v} ({total})" if v == ALL_UNIT else f"{v} ({unit_c.get((sem, v), 0)})"
+    return lambda v: f"{_disp_unit(v)} ({total})" if v == ALL_UNIT else f"{_disp_unit(v)} ({unit_c.get((sem, v), 0)})"
 
 
 # ---------------------------------------------------------------------
@@ -3077,12 +3334,12 @@ def spelling_diff_html(user_ans, target_word):
                 u_out.append(f"<span class='sp-err'>{ua}</span>")
             if tb:
                 t_out.append(f"<span class='sp-fix'>{tb}</span>")
-    u_disp = "".join(u_out) or "<span style='opacity:.6'>（空白）</span>"
+    u_disp = "".join(u_out) or f"<span style='opacity:.6'>{tr('（空白）', '(blank)')}</span>"
     t_disp = "".join(t_out)
     return (
         f"<div class='sp-diff'>"
-        f"<div><span class='sp-diff-lbl'>你拼的：</span>{u_disp}</div>"
-        f"<div><span class='sp-diff-lbl'>正確為：</span>{t_disp}</div>"
+        f"<div><span class='sp-diff-lbl'>{tr('你拼的：', 'Yours: ')}</span>{u_disp}</div>"
+        f"<div><span class='sp-diff-lbl'>{tr('正確為：', 'Answer: ')}</span>{t_disp}</div>"
         f"</div>"
     )
 
@@ -3607,19 +3864,26 @@ def article_manager():
 
 def expert_mode():
     kind = "文意選填" if selected_level == "高中部" else "克漏字"
+    kind_disp = tr("文意選填", "Word Bank") if kind == "文意選填" else tr("克漏字", "Multiple-Choice Cloze")
     ck = f"_passages_{selected_level}"
     try:
         ws = get_active_worksheet(gs_client, st.secrets["sheet_url"], f"{selected_level}_文章")
         passages = _load_passages(ws, ck)
     except Exception as e:
-        st.error(f"讀取文章失敗：{e}")
+        st.error(tr(f"讀取文章失敗：{e}", f"Failed to load passages: {e}"))
         return
 
-    st.caption(f"{selected_level}　題型：{kind}" +
-               ("（字庫 A、B、C… 一次列出，選字母作答）" if kind == "文意選填" else "（每格 4 選 1，含文法與時態）"))
+    st.caption(
+        tr(f"{selected_level}　題型：{kind}", f"{lbl_opt(selected_level)} · Type: {kind_disp}")
+        + (
+            tr("（字庫 A、B、C… 一次列出，選字母作答）", " (Choose the matching letter from the word bank)")
+            if kind == "文意選填" else
+            tr("（每格 4 選 1，含文法與時態）", " (4 choices per blank, including grammar & tense)")
+        )
+    )
 
     if not passages:
-        st.info("還沒有文章，請請維護者到「文章管理」新增一篇。")
+        st.info(tr("還沒有文章，請請維護者到「文章管理」新增一篇。", "No passages available yet. Ask your teacher to add one."))
         return
 
     types = sorted(dict.fromkeys(q["title"] or "（無標題）" for q in passages),
@@ -3638,7 +3902,12 @@ def expert_mode():
         restore_pid = str(saved_e.get("p", ""))
 
     _clamp_state(tkey, type_opts, "全部")
-    tsel = st.selectbox("文章類型", type_opts, key=tkey)
+    tsel = st.selectbox(
+        tr("文章類型", "Passage Category"),
+        type_opts,
+        key=tkey,
+        format_func=lambda v: tr("全部", "All") if v == "全部" else (tr("（無標題）", "(Untitled)") if v == "（無標題）" else v),
+    )
     view = passages if tsel == "全部" else [q for q in passages if (q["title"] or "（無標題）") == tsel]
     pkey = f"ex_pick_{selected_level}_{tsel}_{len(view)}"
     if restore_pid:
@@ -3647,8 +3916,14 @@ def expert_mode():
             st.session_state[pkey] = hit_i
     _clamp_state(pkey, list(range(len(view))), 0)
     idx = st.selectbox(
-        "選擇文章", range(len(view)), key=pkey,
-        format_func=lambda i: f"{view[i]['title'] or '（無標題）'}｜{_preview(view[i])}…（{len(BLANK_RE.findall(view[i]['text']))} 格）")
+        tr("選擇文章", "Select Passage"),
+        range(len(view)),
+        key=pkey,
+        format_func=lambda i: (
+            f"{view[i]['title'] or tr('（無標題）', '(Untitled)')}｜{_preview(view[i])}…"
+            f"{tr(f'（{len(BLANK_RE.findall(view[i][chr(116)+chr(101)+chr(120)+chr(116)]))} 格）', f' ({len(BLANK_RE.findall(view[i][chr(116)+chr(101)+chr(120)+chr(116)]))} blanks)')}"
+        ),
+    )
     p = view[idx]
     pid = f"{selected_level}-{p['id']}"
     nonce = st.session_state.get("ex_nonce", 0)
@@ -3716,19 +3991,21 @@ def expert_mode():
         else:
             k = i // 2
             if not graded:
-                body_chunks.append(f"<b>（{k + 1}）＿＿＿＿</b>")
+                body_chunks.append(f"<b>({k + 1}) ____</b>" if IS_EN else f"<b>（{k + 1}）＿＿＿＿</b>")
             elif right[k]:
                 lbl = f"{saved_picks[k]} " if kind == "文意選填" else ""
-                body_chunks.append(f"<span class='ex-ok'>（{k + 1}）{esc(lbl + answers[k])} ✓</span>")
+                num_lbl = f"({k + 1}) " if IS_EN else f"（{k + 1}）"
+                body_chunks.append(f"<span class='ex-ok'>{num_lbl}{esc(lbl + answers[k])} ✓</span>")
             else:
                 ans_prefix = ""
                 if kind == "文意選填":
                     ans_idx = next((j for j, w in enumerate(bank) if norm_answer(w) == norm_answer(answers[k])), None)
                     if ans_idx is not None:
                         ans_prefix = f"{LETTERS[ans_idx]} "
-                you_disp = (saved_picks[k] if kind == "文意選填" and saved_picks[k] != "（選擇）" else given[k]) or "未作答"
+                you_disp = (saved_picks[k] if kind == "文意選填" and saved_picks[k] != "（選擇）" else given[k]) or tr("未作答", "Blank")
+                num_lbl = f"({k + 1}) " if IS_EN else f"（{k + 1}）"
                 body_chunks.append(
-                    f"<span class='ex-bad'>（{k + 1}）<s>{esc(you_disp)}</s> → <b>{esc(ans_prefix + answers[k])}</b></span>"
+                    f"<span class='ex-bad'>{num_lbl}<s>{esc(you_disp)}</s> → <b>{esc(ans_prefix + answers[k])}</b></span>"
                 )
     body = "".join(body_chunks)
     with st.container(border=True):
@@ -3737,9 +4014,16 @@ def expert_mode():
 
     with st.form(key=f"ex_form_{kind}_{pid}_{nonce}"):
         cols = st.columns(2, gap="small")
-        picks = [cols[i % 2].selectbox(f"（{i + 1}）", ["（選擇）"] + opts_of[i], key=f"ex_{kind}_{pid}_{nonce}_{i}")
-                 for i in range(len(answers))]
-        sub = st.form_submit_button("送出批改", type="primary", **W_FORM)
+        picks = [
+            cols[i % 2].selectbox(
+                f"({i + 1})" if IS_EN else f"（{i + 1}）",
+                ["（選擇）"] + opts_of[i],
+                key=f"ex_{kind}_{pid}_{nonce}_{i}",
+                format_func=lambda v: tr("（選擇）", "(Select)") if v == "（選擇）" else v,
+            )
+            for i in range(len(answers))
+        ]
+        sub = st.form_submit_button(tr("送出批改", "Grade Answers"), type="primary", **W_FORM)
 
     if sub:
         st.session_state["ex_submitted"] = {"sig": run_sig, "picks": picks}
@@ -3752,17 +4036,26 @@ def expert_mode():
     if graded:
         chosen = [x_ for x_ in saved_picks if x_ != "（選擇）"]
         if kind == "文意選填" and len(chosen) != len(set(chosen)):
-            st.warning("有字母被重複使用了，再檢查一下。")
-        st.success(f"答對 {sum(right)} / {len(answers)} 格（對錯已直接標示在上方文章中）")
+            st.warning(tr("有字母被重複使用了，再檢查一下。", "Some letters were used more than once — double check your answers."))
+        st.success(tr(
+            f"答對 {sum(right)} / {len(answers)} 格（對錯已直接標示在上方文章中）",
+            f"Score: {sum(right)} / {len(answers)} correct (marked in the passage above)",
+        ))
         for i, (ok, g, a) in enumerate(zip(right, given, answers)):
             if not ok:
                 if kind == "文意選填":
                     ans_idx = next((j for j, w in enumerate(bank) if norm_answer(w) == norm_answer(a)), None)
-                    right_lbl = f"`{LETTERS[ans_idx]}`（{a}）" if ans_idx is not None else f"`{a}`"
-                    st.markdown(f"- （{i + 1}）你選：`{saved_picks[i]}`　正確：{right_lbl}")
+                    right_lbl = f"`{LETTERS[ans_idx]}` ({a})" if ans_idx is not None else f"`{a}`"
+                    st.markdown(tr(
+                        f"- （{i + 1}）你選：`{saved_picks[i]}`　正確：{right_lbl}",
+                        f"- ({i + 1}) Your pick: `{tr('（選擇）', '(Blank)') if saved_picks[i] == '（選擇）' else saved_picks[i]}` · Correct: {right_lbl}",
+                    ))
                 else:
-                    st.markdown(f"- （{i + 1}）你選：`{g or '未作答'}`　正確：`{a}`")
-        if st.button("再做一次（重新洗牌）", **W_BTN, key="ex_again"):
+                    st.markdown(tr(
+                        f"- （{i + 1}）你選：`{g or '未作答'}`　正確：`{a}`",
+                        f"- ({i + 1}) Your pick: `{g or 'Blank'}` · Correct: `{a}`",
+                    ))
+        if st.button(tr("再做一次（重新洗牌）", "Try Again (Shuffle)"), **W_BTN, key="ex_again"):
             st.session_state.pop("ex_submitted", None)
             st.session_state["ex_nonce"] = nonce + 1
             st.rerun()
@@ -4038,7 +4331,7 @@ elif main_menu == "字彙管理" and is_admin:
 # =====================================================================
 elif main_menu == "背誦單字":
     if df_vocab.empty:
-        st.warning("目前雲端沒有單字！")
+        st.warning(tr("目前雲端沒有單字！", "No vocabulary available yet!"))
     else:
         saved_f = st.session_state.get("_prog_store", {}).get("f")
         if saved_f and saved_f.get("lv") == selected_level and not st.session_state.get(f"_f_applied_{selected_level}"):
@@ -4054,19 +4347,32 @@ elif main_menu == "背誦單字":
                 st.session_state["flash_hide"] = bool(saved_f["h"])
             st.session_state["_pending_flash_restore"] = saved_f
 
-        sel_sem_flash, sel_unit_flash = scope_picker(df_vocab, "flash", "選擇學期/篇章：", "選擇單元/課次：")
+        sel_sem_flash, sel_unit_flash = scope_picker(
+            df_vocab, "flash",
+            tr("選擇學期/篇章：", "Term / Topic:"),
+            tr("選擇單元/課次：", "Unit / Lesson:"),
+        )
 
         col_o1, col_o2 = st.columns(2)
         with col_o1:
             _clamp_state("flash_order", FLASH_ORDERS)
-            order_mode = st.radio("出題順序：", FLASH_ORDERS, horizontal=True, key="flash_order")
+            order_mode = st.radio(
+                tr("出題順序：", "Card Order:"),
+                FLASH_ORDERS,
+                horizontal=True,
+                key="flash_order",
+                format_func=lbl_opt,
+            )
         with col_o2:
-            hide_answer = st.checkbox("先隱藏答案（自己想完再點「翻開筆記」）", key="flash_hide")
+            hide_answer = st.checkbox(
+                tr("先隱藏答案（自己想完再點「翻開筆記」）", "Hide answer first (tap 'Reveal Answer' to check)"),
+                key="flash_hide",
+            )
 
         df_filtered_flash = scoped(df_vocab, sel_sem_flash, sel_unit_flash)
 
         if df_filtered_flash.empty:
-            st.info("這個範圍沒有單字。")
+            st.info(tr("這個範圍沒有單字。", "No words in this selection."))
         else:
             sig = (f"{current_user}|{selected_level}|{sel_sem_flash}|{sel_unit_flash}|{order_mode}|"
                    f"{len(df_filtered_flash)}|{st.session_state.get('data_ver', 0)}|{st.session_state.get('srs_ver', 0)}")
@@ -4113,7 +4419,7 @@ elif main_menu == "背誦單字":
             stage = row["_stage"]
             show_answer = (not hide_answer) or st.session_state.get("flash_revealed", False)
             if show_answer and not row.get("_long"):
-                with st.spinner("載入例句與搭配詞…"):
+                with st.spinner(tr("載入例句與搭配詞…", "Loading examples & collocations…")):
                     ensure_flash_long(queue, cur_idx)
             unique_stages = {srs_key(r["word"], r["part_of_speech"]): r["_stage"] for r in queue}
             mastered = sum(1 for stg in unique_stages.values() if stg >= 4)
@@ -4156,16 +4462,22 @@ elif main_menu == "背誦單字":
                         or cur_idx == len(queue) - 1):
                     flush_user_profile(force=True)
 
-            st.progress(mastered / unique_total, text=f"{display_user} 已熟練（4 顆星以上）{mastered} / {unique_total}")
+            st.progress(
+                mastered / unique_total,
+                text=tr(
+                    f"{display_user} 已熟練（4 顆星以上）{mastered} / {unique_total}",
+                    f"{display_user} · Mastered (4★+): {mastered} / {unique_total}",
+                ),
+            )
             with st.container(border=True):
                 pos_disp = str(row.get('part_of_speech', '')).strip().rstrip('.')
                 pos_html = f"<span class='fc-pos'>{esc(pos_disp)}.</span>" if pos_disp else ""
-                retry_html = "<span class='fc-retry'>重背</span>" if row.get("_retry") else ""
+                retry_html = f"<span class='fc-retry'>{tr('重背', 'Review')}</span>" if row.get("_retry") else ""
                 st.markdown(
                     f"<div class='fc-head'>"
                     f"  <div class='fc-meta'>"
                     f"    <span>No.{cur_idx + 1:02d} / {total_count:02d}{retry_html}</span>"
-                    f"    <span class='fc-stars' title='熟練度 {stage}/5'>{stage_stars(stage)}</span>"
+                    f"    <span class='fc-stars' title='{tr(f'熟練度 {stage}/5', f'Mastery {stage}/5')}'>{stage_stars(stage)}</span>"
                     f"  </div>"
                     f"  <div class='fc-word-row'>"
                     f"    <div class='fc-word'>{esc(row['word'])}{pos_html}</div>"
@@ -4177,41 +4489,54 @@ elif main_menu == "背誦單字":
                 speech_buttons(row['word'], justify="flex-start")
 
                 if show_answer:
-                    lines_html = [f"<div class='fc-def'><span>{esc(row['definition'])}</span></div>"]
-                    if row.get('advanced_sentence'):
+                    lines_html = []
+                    if IS_EN and row.get('advanced_sentence'):
                         lines_html.append(
-                            f"<div class='fc-line'><span class='fc-tag'>英釋</span>{esc(row.get('advanced_sentence'))}</div>"
+                            f"<div class='fc-line'><span class='fc-tag'>Def.</span>{esc(row.get('advanced_sentence'))}</div>"
                         )
+                        if str(row.get('definition', '')).strip():
+                            lines_html.append(
+                                f"<div class='fc-line' style='opacity:.78;'><span class='fc-tag'>ZH</span>{esc(row['definition'])}</div>"
+                            )
+                    else:
+                        lines_html.append(f"<div class='fc-def'><span>{esc(row['definition'])}</span></div>")
+                        if row.get('advanced_sentence'):
+                            lines_html.append(
+                                f"<div class='fc-line'><span class='fc-tag'>{tr('英釋', 'Def.')}</span>{esc(row.get('advanced_sentence'))}</div>"
+                            )
                     if row.get('basic_sentence'):
                         lines_html.append(
-                            f"<div class='fc-line'><span class='fc-tag'>例句</span>{esc(row.get('basic_sentence'))}</div>"
+                            f"<div class='fc-line'><span class='fc-tag'>{tr('例句', 'Ex.')}</span>{esc(row.get('basic_sentence'))}</div>"
                         )
                     if row.get('collocations'):
                         lines_html.append(
-                            f"<div class='fc-line'><span class='fc-tag'>搭配</span>{esc(row.get('collocations'))}</div>"
+                            f"<div class='fc-line'><span class='fc-tag'>{tr('搭配', 'Colloc.')}</span>{esc(row.get('collocations'))}</div>"
                         )
                     st.markdown(f"<div class='fc-ruled'>{''.join(lines_html)}</div>", unsafe_allow_html=True)
                 else:
-                    if st.button("翻開筆記（顯示答案）", type="primary", key="btn_reveal", **W_BTN):
+                    if st.button(tr("翻開筆記（顯示答案）", "Reveal Answer"), type="primary", key="btn_reveal", **W_BTN):
                         st.session_state.flash_revealed = True
                         st.rerun()
 
             with st.container(key="fc_actions"):
                 k1, k2 = st.columns(2)
-                if k1.button("↺ 放回重背", key="btn_forget", **W_BTN):
+                if k1.button(tr("↺ 放回重背", "↺ Review Again"), key="btn_forget", **W_BTN):
                     flash_mark(0)
                     st.rerun()
-                if k2.button("✓ 蓋章通過", key="btn_know", **W_BTN):
+                if k2.button(tr("✓ 蓋章通過", "✓ Got It (+1 ★)"), key="btn_know", **W_BTN):
                     flash_mark(min(stage + 1, 5))
                     st.rerun()
                 n1, n2 = st.columns(2)
-                if n1.button("‹ 上一張卡", key="btn_prev", **W_BTN):
+                if n1.button(tr("‹ 上一張卡", "‹ Previous"), key="btn_prev", **W_BTN):
                     flash_move(-1)
                     st.rerun()
-                if n2.button("下一張卡 ›", key="btn_next", **W_BTN):
+                if n2.button(tr("下一張卡 ›", "Next ›"), key="btn_next", **W_BTN):
                     flash_move(1)
                     st.rerun()
-            st.caption("「放回重背」熟練度歸零並在 4 張後再出現；「蓋章通過」+1 顆星（最高 5）。每 3 張自動同步雲端；電腦快捷鍵：空白鍵翻開、1 重背、2 通過、←/→ 換卡、R 發音。")
+            st.caption(tr(
+                "「放回重背」熟練度歸零並在 4 張後再出現；「蓋章通過」+1 顆星（最高 5）。每 3 張自動同步雲端；電腦快捷鍵：空白鍵翻開、1 重背、2 通過、←/→ 換卡、R 發音。",
+                "'Review Again' resets stars & brings the card back in 4 cards; 'Got It' adds +1★ (max 5). Auto-syncs every 3 cards. Shortcuts: Space reveal, 1 review, 2 got it, ←/→ navigate, R play audio.",
+            ))
 
             _record_flash_prog(cur_idx)
 
@@ -4220,7 +4545,7 @@ elif main_menu == "背誦單字":
 # =====================================================================
 elif main_menu == "我是拼字王":
     if df_vocab.empty:
-        st.warning("目前沒有足夠的單字來進行遊戲！")
+        st.warning(tr("目前沒有足夠的單字來進行遊戲！", "Not enough words available for the spelling quiz!"))
     else:
         saved_g = st.session_state.get("_prog_store", {}).get("g")
         if saved_g and saved_g.get("lv") == selected_level and not st.session_state.get(f"_g_applied_{selected_level}"):
@@ -4235,7 +4560,13 @@ elif main_menu == "我是拼字王":
             st.session_state["_pending_game_restore"] = saved_g
 
         _clamp_state("game_mode_sel", GAME_MODES)
-        game_mode = st.radio("選擇遊戲模式：", GAME_MODES, horizontal=True, key="game_mode_sel")
+        game_mode = st.radio(
+            tr("選擇遊戲模式：", "Quiz Mode:"),
+            GAME_MODES,
+            horizontal=True,
+            key="game_mode_sel",
+            format_func=lbl_opt,
+        )
         is_advanced = "進階" in game_mode
         if "專家" in game_mode:
             st.session_state.setdefault("_prog_store", {})["g"] = {
@@ -4244,7 +4575,11 @@ elif main_menu == "我是拼字王":
             expert_mode()
         else:
             st.markdown("---")
-            sel_sem_game, sel_unit_game = scope_picker(df_vocab, "game", "選擇學期/篇章範圍：", "選擇單元/課次範圍：")
+            sel_sem_game, sel_unit_game = scope_picker(
+                df_vocab, "game",
+                tr("選擇學期/篇章範圍：", "Term / Topic:"),
+                tr("選擇單元/課次範圍：", "Unit / Lesson:"),
+            )
 
             game_key = f"{current_user}|{selected_level}|{game_mode}|{sel_sem_game}|{sel_unit_game}|{len(df_vocab)}|{st.session_state.get('data_ver', 0)}"
             if st.session_state.get("game_key") != game_key:
@@ -4299,7 +4634,7 @@ elif main_menu == "我是拼字王":
                         longs, lerr = fetch_long_text(active_worksheet, {str(it['id']): (it['word'], int(it['_row'])) for it in items})
                         if lerr:
                             st.session_state.game_key = None
-                            st.error(f"讀取英文釋義失敗：{lerr}")
+                            st.error(tr(f"讀取英文釋義失敗：{lerr}", f"Failed to load English definitions: {lerr}"))
                             st.stop()
                         for it in items:
                             it['advanced_sentence'] = longs.get(str(it['id']), {}).get('advanced_sentence', '')
@@ -4323,9 +4658,12 @@ elif main_menu == "我是拼字王":
 
             if st.session_state.get("game_empty"):
                 if is_advanced:
-                    st.info("這個範圍內的單字都還沒有「英文釋義」，進階模式沒有題目可出。請改用標準模式，或先補上英文釋義。")
+                    st.info(tr(
+                        "這個範圍內的單字都還沒有「英文釋義」，進階模式沒有題目可出。請改用標準模式，或先補上英文釋義。",
+                        "No English definitions found in this scope for Advanced mode. Try Standard mode instead.",
+                    ))
                 else:
-                    st.info("這個範圍沒有單字。")
+                    st.info(tr("這個範圍沒有單字。", "No words in this selection."))
             else:
                 def _record_game_prog():
                     g_entry = {
@@ -4349,16 +4687,22 @@ elif main_menu == "我是拼字王":
                     _record_game_prog()
                     if st.session_state.get("_user_dirty"):
                         if not flush_user_profile(force=True):
-                            st.warning("進度同步失敗（網路或 Google 限速），請稍後按右上角「💾 同步進度」。")
-                    st.subheader("🎉 測驗圓滿結束！")
+                            st.warning(tr(
+                                "進度同步失敗（網路或 Google 限速），請稍後按右上角「💾 同步進度」。",
+                                "Sync failed. Please tap '💾 Sync' at the top later.",
+                            ))
+                    st.subheader(tr("🎉 測驗圓滿結束！", "🎉 Quiz Complete!"))
                     wrong = st.session_state.get("wrong_answers", [])
                     total_q = len(st.session_state.game_queue)
-                    st.markdown(f"答對 **{total_q - len(wrong)}** / {total_q} 題")
+                    st.markdown(tr(
+                        f"答對 **{total_q - len(wrong)}** / {total_q} 題",
+                        f"Score: **{total_q - len(wrong)}** / {total_q} correct",
+                    ))
                     if wrong:
-                        st.markdown("**答錯的單字：**")
+                        st.markdown(tr("**答錯的單字：**", "**Missed words:**"))
                         for w in wrong:
                             st.markdown(f"- `{w['word']}`　{w.get('definition', '')}")
-                        if st.button("只重考答錯的題目", type="primary", **W_BTN):
+                        if st.button(tr("只重考答錯的題目", "Retry Missed Words"), type="primary", **W_BTN):
                             retry = list(wrong)
                             random.shuffle(retry)
                             st.session_state.game_round = st.session_state.get("game_round", 0) + 1
@@ -4371,7 +4715,7 @@ elif main_menu == "我是拼字王":
                             _record_game_prog()
                             flush_user_profile(force=True)
                             st.rerun()
-                    if st.button("重新挑戰本範圍", **W_BTN):
+                    if st.button(tr("重新挑戰本範圍", "Restart This Scope"), **W_BTN):
                         st.session_state.game_key = None
                         st.session_state.game_is_retry = False
                         st.session_state.setdefault("_prog_store", {}).pop("g", None)
@@ -4380,7 +4724,7 @@ elif main_menu == "我是拼字王":
                 else:
                     current_item = st.session_state.game_queue[st.session_state.game_index]
                     target_word = str(current_item['word']).strip()
-                    target_def = str(current_item['definition']).strip() or "(尚無中文釋義)"
+                    target_def = str(current_item['definition']).strip() or tr("(尚無中文釋義)", "(No translation)")
                     target_adv_def = str(current_item.get('advanced_sentence', '')).strip()
 
                     total_q_count = len(st.session_state.game_queue)
@@ -4388,16 +4732,21 @@ elif main_menu == "我是拼字王":
                     game_round = st.session_state.get("game_round", 0)
 
                     with st.container(border=True):
-                        st.progress((current_q_num - 1) / total_q_count, text=f"第 {current_q_num} / {total_q_count} 題")
+                        st.progress(
+                            (current_q_num - 1) / total_q_count,
+                            text=tr(f"第 {current_q_num} / {total_q_count} 題", f"Question {current_q_num} / {total_q_count}"),
+                        )
 
                         if not is_advanced:
+                            if IS_EN:
+                                st.caption("Listen to the pronunciation and spell the word")
                             st.markdown(
                                 f"<div class='fc-ruled'><div class='fc-def fc-def-center'><span>{esc(target_def)}</span></div></div>",
                                 unsafe_allow_html=True
                             )
                             speech_buttons(target_word, justify="center")
                         else:
-                            st.caption("聽英文解釋，拼出單字")
+                            st.caption(tr("聽英文解釋，拼出單字", "Read / listen to the English definition and spell the word"))
                             st.markdown(
                                 f"<div class='fc-ruled'><div class='fc-line' style='text-align:center'>"
                                 f"{esc(mask_word(target_adv_def, target_word))}</div></div>",
@@ -4415,7 +4764,7 @@ elif main_menu == "我是拼字王":
                                 st.error(fb["msg"])
                                 if fb.get("diff_html"):
                                     st.markdown(fb["diff_html"], unsafe_allow_html=True)
-                            if st.button("下一題 ›", type="primary", **W_BTN):
+                            if st.button(tr("下一題 ›", "Next ›"), type="primary", **W_BTN):
                                 st.session_state.last_feedback = None
                                 st.session_state.game_index += 1
                                 if st.session_state.game_index >= len(st.session_state.game_queue):
@@ -4424,19 +4773,23 @@ elif main_menu == "我是拼字王":
                                 if (st.session_state.is_finished
                                         or st.session_state.get("_user_dirty_n", 0) >= AUTO_SYNC_EVERY):
                                     if not flush_user_profile(force=True):
-                                        st.session_state["_warn"] = "進度同步失敗（網路或 Google 限速），請稍後按「💾 同步進度」。"
+                                        st.session_state["_warn"] = tr(
+                                            "進度同步失敗（網路或 Google 限速），請稍後按「💾 同步進度」。",
+                                            "Sync failed. Please tap '💾 Sync' later.",
+                                        )
                                 st.rerun()
                         else:
                             with st.form(key=f"quiz_form_{game_round}_{st.session_state.game_index}"):
                                 f_col1, f_col2 = st.columns([4, 1], gap="small")
                                 with f_col1:
                                     user_ans = st.text_input(
-                                        "輸入答案", placeholder="在此輸入拼寫答案...",
+                                        tr("輸入答案", "Your answer"),
+                                        placeholder=tr("在此輸入拼寫答案...", "Type your spelling here..."),
                                         key=f"ans_input_{game_round}_{st.session_state.game_index}",
                                         label_visibility="collapsed"
                                     )
                                 with f_col2:
-                                    submitted = st.form_submit_button("送出", type="primary", **W_FORM)
+                                    submitted = st.form_submit_button(tr("送出", "Submit"), type="primary", **W_FORM)
 
                                 if submitted:
                                     matched_rows = current_item.get("_all_rows", [current_item])
@@ -4444,7 +4797,13 @@ elif main_menu == "我是拼字王":
                                         for r in matched_rows:
                                             set_user_stage(current_sheet_name, r, min(r.get("_stage", 0) + 1, 5))
                                         st.session_state["srs_ver"] = st.session_state.get("srs_ver", 0) + 1
-                                        st.session_state.last_feedback = {"type": "success", "msg": f"答對了！就是 `{target_word}`（熟練度 +1 ★）"}
+                                        st.session_state.last_feedback = {
+                                            "type": "success",
+                                            "msg": tr(
+                                                f"答對了！就是 `{target_word}`（熟練度 +1 ★）",
+                                                f"Correct! It's `{target_word}` (Mastery +1 ★)",
+                                            ),
+                                        }
                                     else:
                                         st.session_state.wrong_answers.append(current_item)
                                         for r in matched_rows:
@@ -4452,7 +4811,10 @@ elif main_menu == "我是拼字王":
                                         st.session_state["srs_ver"] = st.session_state.get("srs_ver", 0) + 1
                                         st.session_state.last_feedback = {
                                             "type": "error",
-                                            "msg": f"答錯囉！正確答案是：`{target_word}`",
+                                            "msg": tr(
+                                                f"答錯囉！正確答案是：`{target_word}`",
+                                                f"Not quite! Correct answer: `{target_word}`",
+                                            ),
                                             "diff_html": spelling_diff_html(user_ans, target_word),
                                         }
                                     _record_game_prog()
@@ -4480,22 +4842,42 @@ elif main_menu == "口說王":
         st.session_state["_pending_speak_restore"] = saved_s
 
     _clamp_state("speak_mode_sel", SPEAK_MODES)
-    speak_mode = st.radio("練習模式：", SPEAK_MODES, horizontal=True, key="speak_mode_sel")
+    speak_mode = st.radio(
+        tr("練習模式：", "Practice Mode:"),
+        SPEAK_MODES,
+        horizontal=True,
+        key="speak_mode_sel",
+        format_func=lbl_opt,
+    )
 
     sc1, sc2, sc3 = st.columns([1.4, 1.1, 1.1])
     with sc1:
         _clamp_state("speak_accent", SPEAK_ACCENTS)
-        speak_accent = st.radio("發音口音：", SPEAK_ACCENTS, horizontal=True, key="speak_accent")
+        speak_accent = st.radio(
+            tr("發音口音：", "Accent:"),
+            SPEAK_ACCENTS,
+            horizontal=True,
+            key="speak_accent",
+            format_func=lbl_opt,
+        )
     with sc2:
-        auto_play = st.checkbox("進題自動先念一次", value=False, key="speak_auto_play")
+        auto_play = st.checkbox(tr("進題自動先念一次", "Auto-play on new card"), value=False, key="speak_auto_play")
     with sc3:
-        auto_mic = st.checkbox("自動念完直接開麥", value=False, key="speak_auto_mic", disabled=not auto_play)
+        auto_mic = st.checkbox(
+            tr("自動念完直接開麥", "Auto-open mic after demo"),
+            value=False,
+            key="speak_auto_mic",
+            disabled=not auto_play,
+        )
 
     accent_lang = SPEAK_ACCENT_LANG.get(speak_accent, "en-US")
     stats_key = f"vspk_stats_{current_user}_{selected_level}"
 
     if speak_mode == "自由練習":
-        st.caption("輸入或貼上任何想練習的英文單字或句子，點「載入並先聽一次」即可示範發音、說完馬上評分！")
+        st.caption(tr(
+            "輸入或貼上任何想練習的英文單字或句子，點「載入題目」後即可聽示範發音、說完馬上評分！",
+            "Type or paste any English word or sentence, load it, listen to the model audio, and get instant pronunciation scoring!",
+        ))
         _samples = {
             "國中部": [
                 "Practice makes perfect.",
@@ -4525,7 +4907,7 @@ elif main_menu == "口說王":
 
         _scols = st.columns(len(_samples))
         for _si, _stxt in enumerate(_samples):
-            if _scols[_si].button(f"範例 {_si + 1}", key=f"spk_sample_{_si}", **W_BTN, help=_stxt):
+            if _scols[_si].button(tr(f"範例 {_si + 1}", f"Sample {_si + 1}"), key=f"spk_sample_{_si}", **W_BTN, help=_stxt):
                 st.session_state["speak_custom_text"] = _stxt
                 st.session_state["speak_custom_active"] = _stxt
                 st.session_state["speak_custom_ver"] = st.session_state.get("speak_custom_ver", 0) + 1
@@ -4533,12 +4915,12 @@ elif main_menu == "口說王":
 
         with st.form("speak_custom_form"):
             _custom_in = st.text_area(
-                "輸入要練習的英文：",
+                tr("輸入要練習的英文：", "Enter English text to practice:"),
                 value=st.session_state.get("speak_custom_text", ""),
                 height=86,
-                placeholder="例如：Practice makes perfect.",
+                placeholder=tr("例如：Practice makes perfect.", "e.g., Practice makes perfect."),
             )
-            _custom_go = st.form_submit_button("🎧 載入並先聽一次", type="primary", **W_FORM)
+            _custom_go = st.form_submit_button(tr("🎧 載入題目", "🎧 Load Text"), type="primary", **W_FORM)
         if _custom_go:
             _cleaned = (_custom_in or "").strip()
             if _cleaned:
@@ -4547,14 +4929,14 @@ elif main_menu == "口說王":
                 st.session_state["speak_custom_ver"] = st.session_state.get("speak_custom_ver", 0) + 1
                 st.rerun()
             else:
-                st.warning("請先輸入英文單字或句子。")
+                st.warning(tr("請先輸入英文單字或句子。", "Please enter an English word or sentence first."))
 
         _active_raw = st.session_state.get("speak_custom_active", "").strip()
         if _active_raw:
             _is_sent = len(_active_raw.split()) > 2
             _target_tts, _variants = clean_speak_target(_active_raw, is_sentence=_is_sent)
             if not _target_tts:
-                st.warning("沒有偵測到英文內容，請輸入英文單字或句子。")
+                st.warning(tr("沒有偵測到英文內容，請輸入英文單字或句子。", "No English text detected. Please enter an English word or sentence."))
             else:
                 _cver = st.session_state.get("speak_custom_ver", 0)
                 _cid = f"spk_custom|{current_user}|{_cver}|{accent_lang}|{hashlib.md5(_target_tts.encode()).hexdigest()[:10]}"
@@ -4562,8 +4944,8 @@ elif main_menu == "口說王":
                     st.markdown(
                         "<div class='fc-head'>"
                         "  <div class='fc-meta'>"
-                        "    <span>自由練習模式</span>"
-                        f"    <span>{esc(speak_accent)}</span>"
+                        f"    <span>{tr('自由練習模式', 'FREE PRACTICE')}</span>"
+                        f"    <span>{esc(lbl_opt(speak_accent))}</span>"
                         "  </div>"
                         "</div>",
                         unsafe_allow_html=True,
@@ -4579,7 +4961,7 @@ elif main_menu == "口說王":
                         variants=_variants,
                         accent_lang=accent_lang,
                         auto_speak=auto_play,
-                        auto_listen=auto_mic,
+                        auto_listen=(auto_play and auto_mic),
                         stats_key=stats_key,
                         body_html=_body,
                     )
@@ -4587,21 +4969,34 @@ elif main_menu == "口說王":
             "lv": selected_level, "md": SPEAK_MODES.index(speak_mode),
         }
     elif df_vocab.empty:
-        st.warning("目前雲端沒有單字！你也可以先切換到上方的「自由練習」自行輸入英文練習。")
+        st.warning(tr(
+            "目前雲端沒有單字！你也可以先切換到上方的「自由練習」自行輸入英文練習。",
+            "No vocabulary available yet! You can switch to 'Free Practice' above to practice any text.",
+        ))
     else:
-        sel_sem_spk, sel_unit_spk = scope_picker(df_vocab, "speak", "選擇學期/篇章：", "選擇單元/課次：")
+        sel_sem_spk, sel_unit_spk = scope_picker(
+            df_vocab, "speak",
+            tr("選擇學期/篇章：", "Term / Topic:"),
+            tr("選擇單元/課次：", "Unit / Lesson:"),
+        )
 
         so1, so2 = st.columns(2)
         with so1:
             _clamp_state("speak_order", FLASH_ORDERS)
-            speak_order = st.radio("出題順序：", FLASH_ORDERS, horizontal=True, key="speak_order")
+            speak_order = st.radio(
+                tr("出題順序：", "Card Order:"),
+                FLASH_ORDERS,
+                horizontal=True,
+                key="speak_order",
+                format_func=lbl_opt,
+            )
         with so2:
-            hide_def = st.checkbox("先隱藏中文釋義", value=False, key="speak_hide_def")
+            hide_def = st.checkbox(tr("先隱藏中文釋義", "Hide translation"), value=False, key="speak_hide_def")
 
         df_filtered_spk = scoped(df_vocab, sel_sem_spk, sel_unit_spk)
 
         if df_filtered_spk.empty:
-            st.info("這個範圍沒有單字。")
+            st.info(tr("這個範圍沒有單字。", "No words in this selection."))
         else:
             is_sent_mode = (speak_mode == "例句跟讀")
             spk_sig = (
@@ -4621,13 +5016,13 @@ elif main_menu == "口說王":
                 seed_s = int(rest_s["sd"]) if (match_s and isinstance(rest_s.get("sd"), int)) else random.randint(100000, 999999)
                 q_s = build_flash_queue(df_filtered_spk, speak_order, seed=seed_s)
                 if is_sent_mode and q_s:
-                    with st.spinner("載入本範圍例句…"):
+                    with st.spinner(tr("載入本範圍例句…", "Loading example sentences…")):
                         longs_s, lerr_s = fetch_long_text(
                             active_worksheet,
                             {str(d["id"]): (d["word"], int(d["_row"])) for d in q_s},
                         )
                     if lerr_s:
-                        st.error(f"讀取例句失敗：{lerr_s}")
+                        st.error(tr(f"讀取例句失敗：{lerr_s}", f"Failed to load sentences: {lerr_s}"))
                         st.stop()
                     for d in q_s:
                         d.update(longs_s.get(str(d["id"]), {}))
@@ -4660,9 +5055,12 @@ elif main_menu == "口說王":
             s_queue = st.session_state.get("speak_queue", [])
             if not s_queue:
                 if is_sent_mode:
-                    st.info("這個範圍的單字還沒有填入「真實例句」，請先切換成「單字跟讀」或「自由練習」。")
+                    st.info(tr(
+                        "這個範圍的單字還沒有填入「真實例句」，請先切換成「單字跟讀」或「自由練習」。",
+                        "No example sentences in this scope yet. Switch to 'Words' or 'Free Practice' above.",
+                    ))
                 else:
-                    st.info("這個範圍沒有單字。")
+                    st.info(tr("這個範圍沒有單字。", "No words in this selection."))
             else:
                 s_total = len(s_queue)
                 s_base = max(1, st.session_state.get("speak_base_count", s_total))
@@ -4717,7 +5115,13 @@ elif main_menu == "口說王":
                             or cur_si == len(s_queue) - 1):
                         flush_user_profile(force=True)
 
-                st.progress(s_mastered / s_unique_total, text=f"{display_user} 已熟練（4 顆星以上）{s_mastered} / {s_unique_total}")
+                st.progress(
+                    s_mastered / s_unique_total,
+                    text=tr(
+                        f"{display_user} 已熟練（4 顆星以上）{s_mastered} / {s_unique_total}",
+                        f"{display_user} · Mastered (4★+): {s_mastered} / {s_unique_total}",
+                    ),
+                )
 
                 raw_target = s_row.get("basic_sentence", "") if is_sent_mode else s_row.get("word", "")
                 target_tts, target_variants = clean_speak_target(raw_target, is_sentence=is_sent_mode)
@@ -4730,7 +5134,7 @@ elif main_menu == "口說王":
                 with st.container(border=True):
                     pos_disp = str(s_row.get("part_of_speech", "")).strip().rstrip(".")
                     pos_html = f"<span class='fc-pos'>{esc(pos_disp)}.</span>" if pos_disp else ""
-                    retry_html = "<span class='fc-retry'>重念</span>" if s_row.get("_retry") else ""
+                    retry_html = f"<span class='fc-retry'>{tr('重念', 'Retry')}</span>" if s_row.get("_retry") else ""
                     phon = str(s_row.get("phonetic", "")).strip()
                     phon_html = f"<div class='spk-phonetic'>{esc(phon)}</div>" if phon else ""
                     unit_disp = str(s_row.get("unit_tag", "")).strip()
@@ -4740,7 +5144,7 @@ elif main_menu == "口說王":
                         f"<div class='fc-head'>"
                         f"  <div class='fc-meta'>"
                         f"    <span>No.{cur_si + 1:02d} / {s_total:02d}{retry_html}{unit_html}</span>"
-                        f"    <span class='fc-stars' title='熟練度 {s_stage}/5'>{stage_stars(s_stage)}</span>"
+                        f"    <span class='fc-stars' title='{tr(f'熟練度 {s_stage}/5', f'Mastery {s_stage}/5')}'>{stage_stars(s_stage)}</span>"
                         f"  </div>"
                         f"</div>",
                         unsafe_allow_html=True,
@@ -4751,7 +5155,7 @@ elif main_menu == "口說王":
                         sub_lines = []
                         if not hide_def:
                             sub_lines.append(
-                                f"<div class='fc-line'><span class='fc-tag'>單字</span>"
+                                f"<div class='fc-line'><span class='fc-tag'>{tr('單字', 'Word')}</span>"
                                 f"<b>{esc(s_row['word'])}</b>{pos_html}　{esc(s_row.get('definition', ''))}</div>"
                             )
                         body_html = (
@@ -4760,11 +5164,20 @@ elif main_menu == "口說王":
                         )
                     else:
                         sub_lines = []
+                        if IS_EN and str(s_row.get("advanced_sentence", "")).strip():
+                            sub_lines.append(
+                                f"<div class='fc-line'><span class='fc-tag'>Def.</span>{esc(s_row.get('advanced_sentence'))}</div>"
+                            )
                         if not hide_def and str(s_row.get("definition", "")).strip():
-                            sub_lines.append(f"<div class='fc-def'><span>{esc(s_row['definition'])}</span></div>")
+                            if IS_EN:
+                                sub_lines.append(
+                                    f"<div class='fc-line' style='opacity:.78;'><span class='fc-tag'>ZH</span>{esc(s_row['definition'])}</div>"
+                                )
+                            else:
+                                sub_lines.append(f"<div class='fc-def'><span>{esc(s_row['definition'])}</span></div>")
                         if str(s_row.get("basic_sentence", "")).strip():
                             sub_lines.append(
-                                f"<div class='fc-line'><span class='fc-tag'>例句</span>{esc(s_row.get('basic_sentence'))}</div>"
+                                f"<div class='fc-line'><span class='fc-tag'>{tr('例句', 'Ex.')}</span>{esc(s_row.get('basic_sentence'))}</div>"
                             )
                         body_html = (
                             f"<div class='fc-word-row'><div class='fc-word'>{esc(s_row['word'])}{pos_html}</div></div>"
@@ -4778,27 +5191,30 @@ elif main_menu == "口說王":
                         variants=target_variants,
                         accent_lang=accent_lang,
                         auto_speak=auto_play,
-                        auto_listen=auto_mic,
+                        auto_listen=(auto_play and auto_mic),
                         stats_key=stats_key,
                         body_html=body_html,
                     )
 
                 with st.container(key="fc_actions"):
                     k1, k2 = st.columns(2)
-                    if k1.button("↺ 放回再練", key="btn_forget", **W_BTN):
+                    if k1.button(tr("↺ 放回再練", "↺ Practice Again"), key="btn_forget", **W_BTN):
                         speak_mark(0)
                         st.rerun()
-                    if k2.button("✓ 念好了，過關", key="btn_know", **W_BTN):
+                    if k2.button(tr("✓ 念好了，過關", "✓ Passed (+1 ★)"), key="btn_know", **W_BTN):
                         speak_mark(min(s_stage + 1, 5))
                         st.rerun()
                     n1, n2 = st.columns(2)
-                    if n1.button("‹ 上一題", key="btn_prev", **W_BTN):
+                    if n1.button(tr("‹ 上一題", "‹ Previous"), key="btn_prev", **W_BTN):
                         speak_move(-1)
                         st.rerun()
-                    if n2.button("下一題 ›", key="btn_next", **W_BTN):
+                    if n2.button(tr("下一題 ›", "Next ›"), key="btn_next", **W_BTN):
                         speak_move(1)
                         st.rerun()
-                st.caption("點「🎧 先聽一次 → 自動跟讀」會先示範發音再自動開麥評分，也可點「🔊 聽示範」或「🎙️ 直接開念」。建議使用 Chrome / Edge / Safari 並允許麥克風權限；電腦快捷鍵：R 聽示範、空白鍵開麥／停止評分、1 再練、2 過關、←/→ 換題。")
+                st.caption(tr(
+                    "點「🎧 先聽一次 → 自動跟讀」會先示範發音再自動開麥評分，也可點「🔊 聽示範」或「🎙️ 直接開念」。建議使用 Chrome / Edge / Safari 並允許麥克風權限；電腦快捷鍵：R 聽示範、空白鍵開麥／停止評分、1 再練、2 過關、←/→ 換題。",
+                    "Tap '🎧 Listen & Repeat' to hear the model voice and auto-open the mic, or tap '🔊 Listen' / '🎙️ Speak Now'. Best on Chrome, Edge, or Safari with mic allowed. Shortcuts: R listen, Space mic/stop, 1 retry, 2 pass, ←/→ navigate.",
+                ))
 
                 _record_speak_prog(cur_si)
 
@@ -4822,43 +5238,61 @@ if _cur_snap != st.session_state.get("_last_prog_snap"):
 # 頁尾：個人進度管理 ＋ 維護者解鎖／退出
 # ---------------------------------------------------------------------
 if not is_admin_only:
-    with st.expander("⚙️ 進階設定（改 PIN／重設進度／維護者登入）"):
-        st.markdown(f"**🔒 修改「{current_user}」的 4 碼 PIN**")
+    with st.expander(tr("⚙️ 進階設定（改 PIN／重設進度／維護者登入）", "⚙️ Settings (Change PIN / Reset Progress / Admin)")):
+        st.markdown(tr(f"**🔒 修改「{current_user}」的 4 碼 PIN**", f"**🔒 Change 4-Digit PIN for '{current_user}'**"))
         with st.form("change_pin_form"):
-            _cp_old = st.text_input("目前的 4 碼 PIN", type="password", max_chars=4, placeholder="輸入原本的 4 位數字")
-            _cp_n1 = st.text_input("新的 4 碼 PIN", type="password", max_chars=4, placeholder="輸入新的 4 位數字")
-            _cp_n2 = st.text_input("再次確認新 PIN", type="password", max_chars=4, placeholder="再輸入一次新的 4 位數字")
-            _cp_go = st.form_submit_button("更新 PIN", **W_FORM)
+            _cp_old = st.text_input(
+                tr("目前的 4 碼 PIN", "Current 4-Digit PIN"),
+                type="password", max_chars=4,
+                placeholder=tr("輸入原本的 4 位數字", "Enter current 4 digits"),
+            )
+            _cp_n1 = st.text_input(
+                tr("新的 4 碼 PIN", "New 4-Digit PIN"),
+                type="password", max_chars=4,
+                placeholder=tr("輸入新的 4 位數字", "Enter new 4 digits"),
+            )
+            _cp_n2 = st.text_input(
+                tr("再次確認新 PIN", "Confirm New PIN"),
+                type="password", max_chars=4,
+                placeholder=tr("再輸入一次新的 4 位數字", "Re-enter new 4 digits"),
+            )
+            _cp_go = st.form_submit_button(tr("更新 PIN", "Update PIN"), **W_FORM)
         if _cp_go:
             _cur_ph = st.session_state.get("_user_pin_hash", "")
             _o, _n1, _n2 = (_cp_old or "").strip(), (_cp_n1 or "").strip(), (_cp_n2 or "").strip()
             if _cur_ph and not verify_pin(_o, _cur_ph):
-                st.error("目前的 4 碼 PIN 不正確。")
+                st.error(tr("目前的 4 碼 PIN 不正確。", "Current PIN is incorrect."))
             elif not PIN_RE.fullmatch(_n1):
-                st.warning("新 PIN 請輸入剛好 4 位數字（0～9）。")
+                st.warning(tr("新 PIN 請輸入剛好 4 位數字（0～9）。", "New PIN must be exactly 4 digits (0–9)."))
             elif _n1 != _n2:
-                st.warning("兩次輸入的新 PIN 不一致。")
+                st.warning(tr("兩次輸入的新 PIN 不一致。", "The new PINs do not match."))
             else:
                 new_ph = hash_pin(_n1)
-                with st.spinner("更新 PIN 中…"):
+                with st.spinner(tr("更新 PIN 中…", "Updating PIN…")):
                     ok_p, err_p = update_user_pin_hash(user_ws, current_user, new_ph)
                 if not ok_p:
-                    st.error(f"更新 PIN 失敗：{err_p}")
+                    st.error(tr(f"更新 PIN 失敗：{err_p}", f"Failed to update PIN: {err_p}"))
                 else:
                     st.session_state["_user_pin_hash"] = new_ph
                     if st.session_state.get("_user_remember"):
                         st.session_state["_save_tok_ls"] = make_device_token(current_user, new_ph)
-                    st.session_state["_flash"] = "已更新你的 4 碼 PIN！（其他裝置的自動登入已同步失效）"
+                    st.session_state["_flash"] = tr(
+                        "已更新你的 4 碼 PIN！（其他裝置的自動登入已同步失效）",
+                        "4-digit PIN updated! Auto-login on other devices has been revoked.",
+                    )
                     st.rerun()
 
         st.markdown("---")
-        st.markdown(f"**重設「{current_user}」的個人進度**")
-        reset_stars = st.checkbox("連同 0～5 顆星熟練度也一起歸零（預設只重設背誦／測驗位置）", value=False)
-        if st.button("重設我的進度", key="btn_reset_prog", **W_BTN):
+        st.markdown(tr(f"**重設「{current_user}」的個人進度**", f"**Reset Progress for '{current_user}'**"))
+        reset_stars = st.checkbox(
+            tr("連同 0～5 顆星熟練度也一起歸零（預設只重設背誦／測驗位置）", "Also reset all 0–5★ mastery stars (default only resets card position)"),
+            value=False,
+        )
+        if st.button(tr("重設我的進度", "Reset My Progress"), key="btn_reset_prog", **W_BTN):
             st.session_state["_prog_store"] = {}
             if reset_stars:
                 st.session_state["_user_srs"] = {lv: {} for lv in LEVELS}
-            with st.spinner("重設並同步中…"):
+            with st.spinner(tr("重設並同步中…", "Resetting and syncing…")):
                 ok = flush_user_profile(force=True)
             for _k in ("flash_sig", "flash_queue", "game_key", "game_queue",
                        "speak_sig", "speak_queue", "speak_index",
@@ -4868,32 +5302,48 @@ if not is_admin_only:
             for _lv in LEVELS:
                 for _pf in ("_f_applied_", "_g_applied_", "_e_applied_", "_s_applied_"):
                     st.session_state.pop(f"{_pf}{_lv}", None)
-            st.session_state["_flash"] = f"已重設「{current_user}」的進度" + ("與熟練度" if reset_stars else "")
+            st.session_state["_flash"] = tr(
+                f"已重設「{current_user}」的進度" + ("與熟練度" if reset_stars else ""),
+                f"Progress reset for '{current_user}'" + (" (including stars)" if reset_stars else ""),
+            )
             if not ok:
-                st.session_state["_warn"] = "雲端同步失敗，請稍後再按一次「💾 同步進度」。"
+                st.session_state["_warn"] = tr(
+                    "雲端同步失敗，請稍後再按一次「💾 同步進度」。",
+                    "Cloud sync failed. Please tap '💾 Sync' again later.",
+                )
             st.rerun()
 
         if ADMIN_PASSWORD:
             st.markdown("---")
             if is_admin:
-                st.success("目前為 🔧 維護者模式（已解鎖新增單字、字彙管理、文章管理、學生管理）。")
-                if st.button("退出維護者模式", key="btn_admin_logout", **W_BTN):
+                st.success(tr(
+                    "目前為 🔧 維護者模式（已解鎖新增單字、字彙管理、文章管理、學生管理）。",
+                    "🔧 Admin Mode active (Add Words, Vocab, Passages, and Students unlocked).",
+                ))
+                if st.button(tr("退出維護者模式", "Exit Admin Mode"), key="btn_admin_logout", **W_BTN):
                     st.session_state["_is_admin"] = False
                     st.session_state["menu_sel"] = STUDENT_MENUS[0]
                     st.session_state["_last_menu_sel"] = STUDENT_MENUS[0]
                     st.rerun()
             else:
                 with st.form("admin_unlock_form"):
-                    apw = st.text_input("維護者密碼", type="password", placeholder="輸入 admin_password 解鎖管理功能")
-                    unlock = st.form_submit_button("解鎖維護者功能", type="primary", **W_FORM)
+                    apw = st.text_input(
+                        tr("維護者密碼", "Admin Password"),
+                        type="password",
+                        placeholder=tr("輸入 admin_password 解鎖管理功能", "Enter admin password"),
+                    )
+                    unlock = st.form_submit_button(tr("解鎖維護者功能", "Unlock Admin"), type="primary", **W_FORM)
                 if unlock:
                     if hmac.compare_digest(apw.encode(), ADMIN_PASSWORD.encode()):
                         st.session_state["_is_admin"] = True
-                        st.session_state["_flash"] = "已進入維護者模式！"
+                        st.session_state["_flash"] = tr("已進入維護者模式！", "Admin Mode unlocked!")
                         st.rerun()
                     else:
-                        st.error("維護者密碼錯誤")
+                        st.error(tr("維護者密碼錯誤", "Incorrect admin password"))
 
-st.markdown("<p style='text-align:center; opacity:.5; font-size:12px; margin-top:.8rem;'>版權所有，切勿模仿</p>", unsafe_allow_html=True)
+st.markdown(
+    f"<p style='text-align:center; opacity:.5; font-size:12px; margin-top:.8rem;'>{tr('版權所有，切勿模仿', 'All Rights Reserved')}</p>",
+    unsafe_allow_html=True,
+)
 
 # ===== 檔案結束（看到這一行代表程式碼完整）=====
