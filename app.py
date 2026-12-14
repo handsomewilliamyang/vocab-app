@@ -828,7 +828,8 @@ def speech_buttons(text, justify="flex-start"):
 # ---------------------------------------------------------------------
 SPEAKING_CLIENT_JS = r"""
 (function () {
-  var VER = 3;
+  var VER = 4;
+  var MAX_LISTEN_SEC = 60;
   if (window.__vspkVer === VER) return;
   if (typeof window.__vspkTeardown === "function") {
     try { window.__vspkTeardown(); } catch (e) {}
@@ -846,6 +847,10 @@ SPEAKING_CLIENT_JS = r"""
     autoWatchdog: null,
     comboTimer: null,
     startDelayTimer: null,
+    listenTimer: null,
+    listenTick: null,
+    restartTimer: null,
+    finishListening: null,
     lastCardId: "",
     lastAutoId: "",
     audioCtx: null,
@@ -927,15 +932,19 @@ SPEAKING_CLIENT_JS = r"""
     if (state.autoWatchdog) { clearTimeout(state.autoWatchdog); state.autoWatchdog = null; }
     if (state.comboTimer) { clearTimeout(state.comboTimer); state.comboTimer = null; }
     if (state.startDelayTimer) { clearTimeout(state.startDelayTimer); state.startDelayTimer = null; }
+    if (state.listenTimer) { clearTimeout(state.listenTimer); state.listenTimer = null; }
+    if (state.listenTick) { clearInterval(state.listenTick); state.listenTick = null; }
+    if (state.restartTimer) { clearTimeout(state.restartTimer); state.restartTimer = null; }
   }
 
-  function setMicBtnUI(root, listening) {
+  function setMicBtnUI(root, listening, remainSec) {
     if (!root) return;
     var btn = root.querySelector('[data-spk-act="mic"]');
     if (!btn) return;
     if (listening) {
       btn.classList.add("listening");
-      btn.textContent = L(root, "⏹️ 說完了，馬上評分", "⏹️ Done — Score Now");
+      var secTxt = typeof remainSec === "number" ? " (" + remainSec + "s)" : "";
+      btn.textContent = L(root, "⏹️ 說完了，馬上評分", "⏹️ Done — Score Now") + secTxt;
     } else {
       btn.classList.remove("listening");
       btn.textContent = L(root, "🎙️ 直接開念", "🎙️ Speak Now");
@@ -977,6 +986,7 @@ SPEAKING_CLIENT_JS = r"""
     state.speakSeq++;
     state.recSeq++;
     state.speaking = false;
+    state.finishListening = null;
     var hadRec = !!state.rec;
     try { speechSynthesis.cancel(); } catch (e) {}
     if (state.rec) {
@@ -1599,7 +1609,7 @@ SPEAKING_CLIENT_JS = r"""
     }, 55);
   }
 
-  // ---------- 開始錄音並於說完後馬上評分 ----------
+  // ---------- 開始錄音：最長 60 秒持續收音（1 分鐘自動評分，亦可隨時按「說完了」提前評分） ----------
   function startListening(root, opts) {
     opts = opts || {};
     if (!root) return;
@@ -1610,8 +1620,8 @@ SPEAKING_CLIENT_JS = r"""
       return;
     }
 
-    if (state.listening && state.rec) {
-      try { state.rec.stop(); } catch (e) {}
+    if (state.listening && typeof state.finishListening === "function") {
+      state.finishListening();
       return;
     }
 
@@ -1632,39 +1642,160 @@ SPEAKING_CLIENT_JS = r"""
       return myRecSeq === state.recSeq && cur && cur.getAttribute("data-card-id") === cardIdAtStart;
     };
 
-    function beginRec() {
-      if (!isStillValid()) return;
+    var endAt = Date.now() + MAX_LISTEN_SEC * 1000;
+    var finishedSession = false;
+    var fatalError = false;
+    var accumFinalSegs = [];
+    var burstTexts = [];
+    var curBurstSegs = [];
+    var curInterim = "";
+
+    function getRemainSec() {
+      return Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
+    }
+
+    function segsToText(segs) {
+      return segs.map(function (alts) { return alts[0].transcript; }).join(" ").trim();
+    }
+
+    function buildLiveText() {
+      var parts = [];
+      var a = segsToText(accumFinalSegs);
+      var b = segsToText(curBurstSegs);
+      if (a) parts.push(a);
+      if (b) parts.push(b);
+      if (curInterim) parts.push(curInterim);
+      return parts.join(" ").trim();
+    }
+
+    function updateCountdownUI() {
+      if (finishedSession || !isStillValid()) return;
+      var cur = document.getElementById("spk-root");
+      var sec = getRemainSec();
+      setMicBtnUI(cur, true, sec);
+      setStatus(cur, "is-listening", L(cur,
+        "🎙️ 正在聆聽中… 剩餘 " + sec + " 秒（念完可按「⏹️ 說完了」立即評分，滿 1 分鐘自動顯示成績）",
+        "🎙️ Listening… " + sec + "s left (tap '⏹️ Done' to score early, or auto-scores at 60s)"));
+    }
+
+    function commitCurrentBurst() {
+      var hasFinal = curBurstSegs.length > 0;
+      if (hasFinal) {
+        for (var k = 0; k < curBurstSegs.length; k++) {
+          accumFinalSegs.push(curBurstSegs[k]);
+        }
+      }
+      if (curInterim) {
+        accumFinalSegs.push([{ transcript: curInterim, confidence: 0.85 }]);
+      }
+      if (hasFinal || curInterim) {
+        var bParts = [];
+        if (hasFinal) bParts.push(segsToText(curBurstSegs));
+        if (curInterim) bParts.push(curInterim);
+        var bText = bParts.join(" ").trim();
+        var bConf = hasFinal
+          ? curBurstSegs.reduce(function (acc, a) { return acc + (a[0].confidence || 0); }, 0) / curBurstSegs.length
+          : 0.85;
+        if (bText) burstTexts.push({ transcript: bText, confidence: bConf });
+      }
+      curBurstSegs = [];
+      curInterim = "";
+    }
+
+    function finalizeAndScore() {
+      if (finishedSession || !isStillValid()) return;
+      finishedSession = true;
+      state.listening = false;
+      state.finishListening = null;
+      clearTimers();
+
+      if (state.rec) {
+        var activeRec = state.rec;
+        state.rec = null;
+        try { activeRec.onstart = activeRec.onresult = activeRec.onerror = activeRec.onend = null; } catch (e) {}
+        try { activeRec.stop(); } catch (e) {}
+      }
+
+      commitCurrentBurst();
+
+      var cur = document.getElementById("spk-root");
+      setMicBtnUI(cur, false);
+      setInterim(cur, false, "");
+
+      var candidates = [];
+      var seen = {};
+      function addCand(tx, cf) {
+        var clean = String(tx || "").trim();
+        if (!clean || seen[clean.toLowerCase()]) return;
+        seen[clean.toLowerCase()] = true;
+        candidates.push({ transcript: clean, confidence: cf || 0 });
+      }
+
+      if (accumFinalSegs.length === 1) {
+        accumFinalSegs[0].forEach(function (c) { addCand(c.transcript, c.confidence); });
+      } else if (accumFinalSegs.length > 1) {
+        var top1 = segsToText(accumFinalSegs);
+        var avgConf = accumFinalSegs.reduce(function (acc, a) { return acc + (a[0].confidence || 0); }, 0) / accumFinalSegs.length;
+        addCand(top1, avgConf);
+        for (var altIdx = 1; altIdx < 4; altIdx++) {
+          var altStr = accumFinalSegs.map(function (a) { return (a[altIdx] || a[0]).transcript; }).join(" ").trim();
+          addCand(altStr, avgConf * 0.95);
+        }
+        // 若學生在 1 分鐘內重念了幾次，也納入最後幾段與各次獨立嘗試，給學生最公平的成績
+        for (var si = accumFinalSegs.length - 1; si >= Math.max(0, accumFinalSegs.length - 4); si--) {
+          if (accumFinalSegs[si] && accumFinalSegs[si][0]) {
+            addCand(accumFinalSegs[si][0].transcript, accumFinalSegs[si][0].confidence);
+          }
+        }
+        if (burstTexts.length > 1) {
+          for (var bi = burstTexts.length - 1; bi >= Math.max(0, burstTexts.length - 4); bi--) {
+            addCand(burstTexts[bi].transcript, burstTexts[bi].confidence);
+          }
+        }
+      }
+
+      if (candidates.length) {
+        var res = evaluateBest(variants, candidates);
+        if (res) renderResult(cur, res);
+      } else if (!fatalError) {
+        setStatus(cur, "is-warn", L(cur,
+          "這段時間內沒有偵測到語音，請再點一次「🎙️ 直接開念」並大聲念出英文。",
+          "No voice detected. Tap '🎙️ Speak Now' and speak aloud."));
+      }
+    }
+
+    function spawnBurst() {
+      if (finishedSession || fatalError || !isStillValid()) return;
+      if (getRemainSec() <= 0) {
+        finalizeAndScore();
+        return;
+      }
+
+      curBurstSegs = [];
+      curInterim = "";
       var curRoot0 = document.getElementById("spk-root");
       var rec = new SR();
       rec.lang = lang;
       rec.interimResults = true;
-      rec.continuous = false;
+      rec.continuous = true;
       rec.maxAlternatives = 5;
 
-      var finalSegs = [];
-      var lastInterim = "";
-      var scored = false;
-      var hadError = false;
-
       rec.onstart = function () {
-        if (!isStillValid()) {
+        if (finishedSession || !isStillValid()) {
           try { rec.abort(); } catch (e) {}
           return;
         }
+        updateCountdownUI();
         var cur = document.getElementById("spk-root");
-        state.listening = true;
-        setMicBtnUI(cur, true);
-        setStatus(cur, "is-listening", L(cur,
-          "🎙️ 正在聆聽… 請大聲念出英文（說完自動馬上評分）",
-          "🎙️ Listening… Speak clearly (instant scoring when you finish)"));
-        setInterim(cur, true, L(cur, "正在等你開口念…", "Waiting for your voice…"));
+        var liveNow = buildLiveText();
+        setInterim(cur, true, liveNow || L(cur, "正在等你開口念…（有 1 分鐘可以慢慢念）", "Waiting for your voice… (up to 60s)"));
       };
 
       rec.onresult = function (ev) {
-        if (!isStillValid()) return;
+        if (finishedSession || !isStillValid()) return;
         var cur = document.getElementById("spk-root");
         var interimParts = [];
-        finalSegs = [];
+        curBurstSegs = [];
         for (var i = 0; i < ev.results.length; i++) {
           var r = ev.results[i];
           if (r.isFinal) {
@@ -1672,30 +1803,35 @@ SPEAKING_CLIENT_JS = r"""
             for (var a = 0; a < r.length; a++) {
               alts.push({ transcript: (r[a].transcript || "").trim(), confidence: r[a].confidence || 0 });
             }
-            if (alts.length) finalSegs.push(alts);
+            if (alts.length) curBurstSegs.push(alts);
           } else {
             interimParts.push((r[0].transcript || "").trim());
           }
         }
-        var joinedFinal = finalSegs.map(function (alts) { return alts[0].transcript; }).join(" ").trim();
-        var live = (joinedFinal + " " + interimParts.join(" ")).trim();
-        if (live) {
-          lastInterim = live;
-          setInterim(cur, true, live);
-        }
+        curInterim = interimParts.join(" ").trim();
+        var live = buildLiveText();
+        if (live) setInterim(cur, true, live);
       };
 
       rec.onerror = function (ev) {
-        if (!isStillValid()) return;
-        hadError = true;
+        if (finishedSession || !isStillValid()) return;
         var code = ev && ev.error ? ev.error : "";
-        if (code === "aborted") return;
+        // 靜音或自動分段不算失敗，讓 1 分鐘收音繼續等待學生開口
+        if (code === "no-speech" || code === "aborted") return;
+
+        fatalError = true;
+        finishedSession = true;
+        state.listening = false;
+        state.finishListening = null;
+        if (state.rec === rec) state.rec = null;
+        clearTimers();
         var curE = document.getElementById("spk-root");
+        setMicBtnUI(curE, false);
+        setInterim(curE, false, "");
+
         var msg = L(curE, "語音辨識發生錯誤，請再試一次。", "Speech recognition error. Please try again.");
         if (code === "not-allowed" || code === "service-not-allowed") {
           msg = L(curE, "無法使用麥克風！請在瀏覽器網址列允許麥克風權限後再試一次。", "Microphone blocked! Please allow microphone permission in your browser and retry.");
-        } else if (code === "no-speech") {
-          msg = L(curE, "沒有聽到聲音喔！請靠近麥克風再大聲念一次。", "No speech detected! Move closer to the mic and speak clearly.");
         } else if (code === "audio-capture") {
           msg = L(curE, "找不到麥克風裝置，請確認耳機或麥克風是否已接好。", "No microphone found. Please check your mic or headset.");
         } else if (code === "network") {
@@ -1705,37 +1841,13 @@ SPEAKING_CLIENT_JS = r"""
       };
 
       rec.onend = function () {
-        if (!isStillValid()) return;
-        var cur = document.getElementById("spk-root");
-        state.listening = false;
         if (state.rec === rec) state.rec = null;
-        setMicBtnUI(cur, false);
-        setInterim(cur, false, "");
-        if (scored) return;
-
-        var candidates = [];
-        if (finalSegs.length === 1) {
-          candidates = finalSegs[0].filter(function (c) { return c.transcript; });
-        } else if (finalSegs.length > 1) {
-          var top1 = finalSegs.map(function (a) { return a[0].transcript; }).join(" ").trim();
-          var avgConf = finalSegs.reduce(function (acc, a) { return acc + (a[0].confidence || 0); }, 0) / finalSegs.length;
-          if (top1) candidates.push({ transcript: top1, confidence: avgConf });
-          for (var altIdx = 1; altIdx < 4; altIdx++) {
-            var altStr = finalSegs.map(function (a) { return (a[altIdx] || a[0]).transcript; }).join(" ").trim();
-            if (altStr && altStr !== top1) candidates.push({ transcript: altStr, confidence: avgConf * 0.95 });
-          }
-        } else if (lastInterim) {
-          candidates.push({ transcript: lastInterim, confidence: 0.85 });
-        }
-
-        if (candidates.length) {
-          scored = true;
-          var res = evaluateBest(variants, candidates);
-          if (res) renderResult(cur, res);
-        } else if (!hadError) {
-          setStatus(cur, "is-warn", L(cur,
-            "沒有偵測到語音，請再點一次「🎙️ 直接開念」並大聲念出英文。",
-            "No voice detected. Tap '🎙️ Speak Now' and speak aloud."));
+        if (finishedSession || fatalError || !isStillValid()) return;
+        commitCurrentBurst();
+        if (getRemainSec() > 0) {
+          state.restartTimer = setTimeout(spawnBurst, 150);
+        } else {
+          finalizeAndScore();
         }
       };
 
@@ -1744,8 +1856,17 @@ SPEAKING_CLIENT_JS = r"""
         rec.start();
       } catch (e) {
         if (state.rec === rec) state.rec = null;
+        // 若是自動續接失敗（例如 iOS 限制），但已有辨識結果就直接評分，否則提示手動點麥克風
+        if (accumFinalSegs.length) {
+          finalizeAndScore();
+          return;
+        }
+        finishedSession = true;
         state.listening = false;
+        state.finishListening = null;
+        clearTimers();
         setMicBtnUI(curRoot0, false);
+        setInterim(curRoot0, false, "");
         if (opts.fromAutoCombo) {
           setStatus(curRoot0, "is-warn", L(curRoot0,
             "🎙️ 聽完示範了！請點下方「🎙️ 直接開念」開始念英文（此瀏覽器需要手動點麥克風）。",
@@ -1758,10 +1879,22 @@ SPEAKING_CLIENT_JS = r"""
       }
     }
 
+    function beginSession() {
+      if (!isStillValid()) return;
+      endAt = Date.now() + MAX_LISTEN_SEC * 1000;
+      state.listening = true;
+      state.finishListening = finalizeAndScore;
+      updateCountdownUI();
+      setInterim(document.getElementById("spk-root"), true, L(root, "正在等你開口念…（有 1 分鐘可以慢慢念）", "Waiting for your voice… (up to 60s)"));
+      state.listenTick = setInterval(updateCountdownUI, 500);
+      state.listenTimer = setTimeout(finalizeAndScore, MAX_LISTEN_SEC * 1000);
+      spawnBurst();
+    }
+
     if (hadPrevRec) {
-      state.startDelayTimer = setTimeout(beginRec, 140);
+      state.startDelayTimer = setTimeout(beginSession, 140);
     } else {
-      beginRec();
+      beginSession();
     }
   }
 
@@ -1919,7 +2052,7 @@ SPEAKING_INIT_HTML = f"""
 <script>
 (function () {{
   var p = window.parent;
-  if (!p || p.__vspkVer === 3) return;
+  if (!p || p.__vspkVer === 4) return;
   try {{
     var s = p.document.createElement('script');
     s.textContent = {json.dumps(SPEAKING_CLIENT_JS)};
@@ -1939,7 +2072,7 @@ def speaking_init():
 def speaking_mount_card(card_id):
     cid_js = json.dumps(card_id)
     components.html(
-        f"<script>(function(){{var n=0;function go(){{try{{if(window.parent&&window.parent.__vspkVer===3&&window.parent.__vspkMount){{window.parent.__vspkMount({cid_js});return;}}}}catch(e){{}}if(++n<25)setTimeout(go,50);}}go();}})();</script>",
+        f"<script>(function(){{var n=0;function go(){{try{{if(window.parent&&window.parent.__vspkVer===4&&window.parent.__vspkMount){{window.parent.__vspkMount({cid_js});return;}}}}catch(e){{}}if(++n<25)setTimeout(go,50);}}go();}})();</script>",
         height=0,
     )
 
@@ -2021,7 +2154,7 @@ def render_speaking_stage(card_id, speak_text, variants, accent_lang, auto_speak
         f'  </div>'
         f'  <div class="spk-unsupported" style="display:none;">{unsup_html}</div>'
         f'  <div class="spk-interim">'
-        f'    <div class="spk-interim-lbl">{tr("🔴 即時辨識中（說完自動評分）", "🔴 Listening (instant scoring when done)")}</div>'
+        f'    <div class="spk-interim-lbl">{tr("🔴 正在收音（滿 1 分鐘自動評分，念完可先按「說完了」）", "🔴 Listening (auto-scores at 60s, or tap Done anytime)")}</div>'
         f'    <div class="spk-interim-text"></div>'
         f'  </div>'
         f'  <div class="spk-result" data-cid="{cid_attr}"></div>'
@@ -5212,8 +5345,8 @@ elif main_menu == "口說王":
                         speak_move(1)
                         st.rerun()
                 st.caption(tr(
-                    "點「🎧 先聽一次 → 自動跟讀」會先示範發音再自動開麥評分，也可點「🔊 聽示範」或「🎙️ 直接開念」。建議使用 Chrome / Edge / Safari 並允許麥克風權限；電腦快捷鍵：R 聽示範、空白鍵開麥／停止評分、1 再練、2 過關、←/→ 換題。",
-                    "Tap '🎧 Listen & Repeat' to hear the model voice and auto-open the mic, or tap '🔊 Listen' / '🎙️ Speak Now'. Best on Chrome, Edge, or Safari with mic allowed. Shortcuts: R listen, Space mic/stop, 1 retry, 2 pass, ←/→ navigate.",
+                    "點「🎧 先聽一次 → 自動跟讀」會先示範發音再自動開麥（最長可念 1 分鐘後自動評分，提早念完可按「⏹️ 說完了」或空白鍵立即評分），也可點「🔊 聽示範」或「🎙️ 直接開念」。建議使用 Chrome / Edge / Safari 並允許麥克風權限；電腦快捷鍵：R 聽示範、空白鍵開麥／停止評分、1 再練、2 過關、←/→ 換題。",
+                    "Tap '🎧 Listen & Repeat' to hear the model voice and auto-open the mic (up to 60s before auto-scoring; tap '⏹️ Done' or press Space anytime to score early), or tap '🔊 Listen' / '🎙️ Speak Now'. Best on Chrome, Edge, or Safari with mic allowed. Shortcuts: R listen, Space mic/stop, 1 retry, 2 pass, ←/→ navigate.",
                 ))
 
                 _record_speak_prog(cur_si)
