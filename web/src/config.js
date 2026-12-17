@@ -6,7 +6,7 @@
  * push 到 GitHub 後，所有學生打開網址就會自動直連你的試算表（完全不用手動設定）。
  * （留空時會自動啟用內建示範題庫，方便立即體驗；也可在登入頁點「⚙️ 雲端設定」貼上網址測試）
  */
-export const DEFAULT_GAS_API_URL = '';
+export const DEFAULT_GAS_API_URL = 'https://script.google.com/macros/s/AKfycbzNmpXWIPTyrWeqDLFrfPKiCVyQfJYZb2pYH7rw4YrpfXq2q_ketkcwZb0w4Qd7AbUn/exec';
 
 export const LEVELS = ['國中部', '高中部', 'TOEIC'];
 export const STUDENT_MENUS = ['背誦單字', '我是拼字王', '口說王'];

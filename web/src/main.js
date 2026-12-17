@@ -5,7 +5,7 @@ import { renderHeader } from './components/Header.js';
 import { renderLoginView } from './components/LoginView.js';
 import { renderSpeakingView, teardownSpeaking } from './components/SpeakingView.js';
 import { renderSpellingView } from './components/SpellingView.js';
-import { adminLogin, changePin, pingBackend, tokenLogin } from './lib/api.js';
+import { adminLogin, changePin, isDemoMode, pingBackend, tokenLogin } from './lib/api.js';
 import { createI18n } from './lib/i18n.js';
 import {
   getApiUrl,
@@ -304,8 +304,12 @@ applyTheme();
 subscribe(render);
 
 async function bootstrap() {
-  const savedTok = getSavedToken();
-  const savedAdmin = getSavedAdminToken();
+  let savedTok = getSavedToken();
+  let savedAdmin = getSavedAdminToken();
+  if (!isDemoMode()) {
+    if (savedTok === 'demo-token') { setSavedToken(''); savedTok = ''; }
+    if (savedAdmin === 'demo-admin-token') { setSavedAdminToken(''); savedAdmin = ''; }
+  }
   if (savedAdmin) {
     state.isAdmin = true;
     state.adminToken = savedAdmin;
