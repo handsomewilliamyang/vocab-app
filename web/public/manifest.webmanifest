@@ -1,0 +1,17 @@
+{
+  "name": "我愛背單字 · Vocab Master",
+  "short_name": "我愛背單字",
+  "description": "極速輕量英文單字學習 App：3D 翻卡背誦、拼字王、口說王 60 秒即時評分",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#070B14",
+  "theme_color": "#070B14",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
