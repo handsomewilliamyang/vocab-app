@@ -1021,6 +1021,42 @@ code, .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo
   50% { box-shadow: 0 0 0 14px transparent; }
 }
 
+@media (max-width: 767px) {
+  .topbar { flex-wrap: wrap; gap: 8px; padding-bottom: 10px; margin-bottom: 12px; }
+  .topbar-actions { width: 100%; justify-content: flex-start; gap: 6px; }
+  .topbar-actions .btn-sm { min-height: 36px; padding: 0 10px; }
+
+  /* 防止 iOS Safari 點輸入框或下拉選單時自動放大網頁 */
+  .input, .select, .textarea, .data-table input.cell-edit {
+    font-size: 16px !important;
+    min-height: 44px;
+  }
+
+  /* 手機版篩選器改 2 欄並排，讓單字卡與按鈕一屏可見免一直捲動 */
+  .controls-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .fc-card-3d, .fc-face { min-height: 255px; }
+  .fc-face { padding: 18px 16px 16px; border-radius: 18px; }
+  .fc-hero { padding: 14px 4px 10px; }
+  .fc-line { font-size: 15.5px; line-height: 1.65; }
+  .passage-body { font-size: 16.5px; line-height: 1.9; padding: 15px 14px; }
+
+  .spell-form { gap: 6px; }
+  .spell-form .input { flex: 1; min-width: 0; font-size: 17px !important; }
+  .spell-form .btn-lg { padding: 0 16px; flex-shrink: 0; }
+
+  /* 手機鍵盤彈出時自動收起底部導覽列，騰出打字空間 */
+  .bottom-nav { transition: transform 0.2s ease; }
+  body.kb-open .bottom-nav { transform: translateY(120%); pointer-events: none; }
+
+  /* 手機版隱藏桌機鍵盤快捷鍵提示列，畫面更俐落 */
+  .footer-bar { display: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

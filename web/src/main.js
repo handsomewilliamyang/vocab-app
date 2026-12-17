@@ -282,6 +282,18 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'ArrowRight' && kb.next) { e.preventDefault(); kb.next(); }
 });
 
+// Hide mobile bottom nav while typing so virtual keyboard never crowds inputs
+document.addEventListener('focusin', (e) => {
+  const tag = e.target?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA') document.body.classList.add('kb-open');
+});
+document.addEventListener('focusout', () => {
+  setTimeout(() => {
+    const tag = document.activeElement?.tagName;
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA') document.body.classList.remove('kb-open');
+  }, 120);
+});
+
 // Flush pending progress safely before closing tab
 window.addEventListener('pagehide', () => {
   if (state.dirtyCount > 0) flushSync({ keepalive: true });

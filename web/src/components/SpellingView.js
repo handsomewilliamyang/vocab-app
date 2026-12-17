@@ -406,7 +406,7 @@ export function renderSpellingView(container) {
         </button>
       ` : `
         <form id="sp-form" class="spell-form">
-          <input id="sp-input" type="text" class="input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+          <input id="sp-input" type="text" class="input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"
             placeholder="${tr('輸入英文拼字…', 'Type your spelling…')}" autofocus />
           <button type="submit" class="btn btn-primary btn-lg">${tr('送出', 'Check')}</button>
         </form>
