@@ -33,6 +33,11 @@ let pendingPreview = null;
 let manageFilter = { sem: ALL_SEM, unit: ALL_UNIT, q: '', page: 1 };
 let studentCache = null;
 
+export function resetAdminCaches() {
+  studentCache = null;
+  pendingPreview = null;
+}
+
 export function renderAdminView(container) {
   if (!state.isAdmin) {
     container.innerHTML = `<div class="card empty-state">🔒 此功能僅限維護者使用，請點右上角 ⚙️ 解鎖維護者權限。</div>`;

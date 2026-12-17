@@ -1,5 +1,5 @@
 import './styles/main.css';
-import { renderAdminView } from './components/AdminView.js';
+import { renderAdminView, resetAdminCaches } from './components/AdminView.js';
 import { renderFlashcardsView } from './components/FlashcardsView.js';
 import { renderHeader } from './components/Header.js';
 import { renderLoginView } from './components/LoginView.js';
@@ -136,6 +136,7 @@ function openCloudSettingsModal() {
     setSavedAppPw(nextPw);
     closeModal();
     logout();
+    resetAdminCaches();
     state.vocabByLevel = {};
     state.passagesByLevel = {};
     showToast(nextUrl ? tr('已套用雲端試算表連線！請登入帳號', 'Cloud sheet connected! Please sign in.') : tr('已切換回示範模式', 'Switched to Demo Mode'), 'ok');
