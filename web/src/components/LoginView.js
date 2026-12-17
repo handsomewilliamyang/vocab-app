@@ -11,11 +11,7 @@ export function renderLoginView(container, { onOpenSettings }) {
   container.innerHTML = `
     <section class="auth-wrap">
       <div class="auth-hero">
-        <span class="pill ${demo ? 'pill-warn' : 'pill-ok'}">
-          ${demo
-            ? tr('⚡ 目前為免設定體驗版（可直接試用全部功能）', '⚡ Instant Demo Mode (Try Everything Now)')
-            : tr('☁️ 已連線至 Google 試算表雲端題庫', '☁️ Connected to Google Sheets Cloud')}
-        </span>
+        ${demo ? `<span class="pill pill-warn">${tr('⚡ 目前為免設定體驗版（可直接試用全部功能）', '⚡ Instant Demo Mode (Try Everything Now)')}</span>` : ''}
         <h1>${tr('歡迎回來，開始背單字！', 'Welcome to Vocab Master')}</h1>
         <p>${tr('0 延遲 3D 翻卡 · 拼字與克漏字挑戰 · 60 秒 AI 口說即時評分', 'Zero-lag 3D flashcards · Spelling & Cloze · 60s Live Speaking')}</p>
       </div>

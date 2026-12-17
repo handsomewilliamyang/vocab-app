@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vocab-master-v5';
+const CACHE_NAME = 'vocab-master-v6';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
