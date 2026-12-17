@@ -67,7 +67,11 @@ export function saveLangPref(lang) {
 export function getApiUrl() {
   try {
     const saved = (localStorage.getItem(KEYS.API_URL) || '').trim();
-    if (saved) return saved;
+    if (saved && saved.includes('AKfycbzNmpXWIPTyrWeqDLFrfPKiCVyQfJYZb2pYH7rw4YrpfXq2q_ketkcwZb0w4Qd7AbUn')) {
+      localStorage.removeItem(KEYS.API_URL);
+    } else if (saved) {
+      return saved;
+    }
   } catch {}
   return (DEFAULT_GAS_API_URL || '').trim();
 }
